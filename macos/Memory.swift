@@ -12,6 +12,7 @@ struct MemoryView: View {
                 Text("Preferences").tag("preferences")
                 Text("Routines").tag("routines")
                 Text("Notes").tag("notes")
+                Text("Private").tag("private")
                 Text("Search").tag("search")
                 Text("History").tag("history")
             }.labelsHidden().pickerStyle(.segmented)
@@ -21,7 +22,9 @@ struct MemoryView: View {
                     session.selectedEntry = nil
                     session.error = false
                 }
-            if session.category == "search" {
+            if session.category == "private" {
+                PrivateNotesView(session: session)
+            } else if session.category == "search" {
                 MemoryResults(session: session)
             } else if session.category == "history" {
                 HStack {

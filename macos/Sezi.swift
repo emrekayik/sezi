@@ -76,7 +76,7 @@ final class Session: ObservableObject {
     @Published var error = false
     @Published var target: NSRunningApplication?
     var panel: NSPanel!
-    var generation = 0
+    @Published var generation = 0
 
     init(_ submit: @escaping Submit) { self.submit = submit }
 
