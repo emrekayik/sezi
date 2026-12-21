@@ -18,10 +18,16 @@ final class WorkflowTest: NSObject {
     private var initial = CGRect.zero
     private var clicks = 0
     private var resized = false
+    private let mismatch = CommandLine.arguments.contains("--mismatch-test")
     init(_ session: Session) { self.session = session }
 
     func start() {
         let next = TestButton(title: "Next", target: self, action: #selector(clicked(_:)))
+        if mismatch {
+            next.title = "Cancel"
+            next.setAccessibilityLabel("Next")
+            next.setAccessibilityTitle("Next")
+        }
         next.bezelStyle = .regularSquare
         next.font = .systemFont(ofSize: 26, weight: .medium)
         next.frame = NSRect(x: 100, y: 90, width: 160, height: 58)
@@ -45,7 +51,7 @@ final class WorkflowTest: NSObject {
         initial = window.frame
         session.target = NSRunningApplication.current
         session.spokenFeedback = false
-        session.mirage = CommandLine.arguments.contains("--verify-mirage")
+        session.mirage = mismatch || CommandLine.arguments.contains("--verify-mirage")
         session.text = "Move the window to the left half then click the Next button then click the Done button then restore the window"
         session.request("preview")
         poll(200, executing: false)
@@ -67,6 +73,16 @@ final class WorkflowTest: NSObject {
     private func poll(_ left: Int, executing: Bool) {
         if session.busy && left > 0 {
             DispatchQueue.main.asyncAfter(deadline: .now()+0.1) { self.poll(left-1, executing: executing) }
+            return
+        }
+        if executing && mismatch {
+            guard clicks == 0, session.error,
+                  session.message.contains("Stopped at step 2/4: Mirage could not confirm the label") else {
+                print("Mismatch test failed", clicks, session.message)
+                exit(1)
+            }
+            print("Mismatch test passed: no click was sent.")
+            NSApp.terminate(nil)
             return
         }
         if executing {
