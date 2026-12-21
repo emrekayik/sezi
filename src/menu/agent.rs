@@ -98,17 +98,18 @@ fn checkpoint(end: Instant) -> Result<(), String> {
 }
 
 fn observe_until<T>(
+    attempts: usize,
     mut read: impl FnMut() -> Result<ax::Observation<T>, String>,
     mut guard: impl FnMut() -> Result<(), String>,
     mut wait: impl FnMut() -> Result<(), String>,
 ) -> Result<T, String> {
-    for attempt in 1..=10 {
+    for attempt in 1..=attempts {
         guard()?;
         let state = read()?;
         guard()?;
         match state {
             ax::Observation::Ready(value) => return Ok(value),
-            ax::Observation::Waiting(reason) if attempt == 10 => return Err(reason.into()),
+            ax::Observation::Waiting(reason) if attempt == attempts => return Err(reason.into()),
             ax::Observation::Waiting(_) => wait()?,
         }
     }
@@ -143,6 +144,7 @@ impl Step {
     ) -> Result<T, String> {
         self.phase(phase);
         observe_until(
+            10,
             read,
             || checkpoint(self.end),
             || {
@@ -201,7 +203,12 @@ impl Workflow {
                             current.observe(Phase::Observe, || window.observe(&control))?;
                         if self.mirage {
                             current.phase(Phase::Check);
-                            action.verify(engine)?;
+                            observe_until(
+                                3,
+                                || action.visual_observation(engine, true),
+                                || checkpoint(end),
+                                || pause(220),
+                            )?;
                         }
                         current.phase(Phase::Run);
                         action.dispatch(|| {
@@ -232,6 +239,7 @@ mod tests {
         let mut reads = 0;
         let mut waits = 0;
         let value = observe_until(
+            10,
             || {
                 reads += 1;
                 if reads < 3 {
@@ -248,7 +256,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!((value, reads, waits), (42, 3, 2));
-        let fatal = observe_until::<()>(|| Err("ambiguous".into()), || Ok(()), || panic!());
+        let fatal = observe_until::<()>(10, || Err("ambiguous".into()), || Ok(()), || panic!());
         assert_eq!(fatal.unwrap_err(), "ambiguous");
     }
 
@@ -256,6 +264,7 @@ mod tests {
     fn observations_respect_limit_and_cancellation_after_read() {
         let mut reads = 0;
         let result = observe_until::<()>(
+            10,
             || {
                 reads += 1;
                 Ok(ax::Observation::Waiting("disabled"))
@@ -267,6 +276,7 @@ mod tests {
         assert_eq!(result.unwrap_err(), "disabled");
         let mut checks = [Ok(()), Err("cancelled".into())].into_iter();
         let result = observe_until(
+            10,
             || Ok(ax::Observation::Ready(1)),
             || checks.next().unwrap(),
             || panic!(),

@@ -260,6 +260,14 @@ fn mouse(kind: u32, point: Point, right: bool, count: i64) -> Result<(), String>
     Ok(())
 }
 
+pub(super) fn visible_center(action: &Interaction, [x, y, w, h]: [i32; 4]) -> Result<bool, String> {
+    let target = Target::current(Some(action.pid))?;
+    if target.window != action.root {
+        return Err("Target window changed during visual verification.".into());
+    }
+    target.owns_point(&action.handle, Point::new(x + w / 2, y + h / 2))
+}
+
 struct Target {
     pid: i32,
     window: Element,
@@ -316,6 +324,23 @@ impl Target {
         }
         Ok(hit)
     }
+    fn owns_point(&self, expected: &Element, point: Point) -> Result<bool, String> {
+        let Ok(mut hit) = self.hit(point) else {
+            self.guard()?;
+            return Ok(false);
+        };
+        for _ in 0..8 {
+            if hit == *expected {
+                return Ok(true);
+            }
+            let Some(parent) = hit.child("AXParent") else {
+                break;
+            };
+            hit = parent;
+        }
+        Ok(false)
+    }
+
     fn find_control(&self, label: &str) -> Result<String, String> {
         let end = Instant::now() + Duration::from_secs(30);
         let control = Control::ClickElement {
@@ -343,21 +368,12 @@ impl Target {
                     x: x + w / 2.,
                     y: y + h / 2.,
                 };
-                let Ok(mut hit) = self.hit(point) else {
-                    continue;
-                };
-                for _ in 0..8 {
-                    if hit == node.handle {
-                        self.guard()?;
-                        return Ok(format!(
-                            "Found {} after {attempt} scrolls.",
-                            node.info.label
-                        ));
-                    }
-                    let Some(parent) = hit.child("AXParent") else {
-                        break;
-                    };
-                    hit = parent;
+                if self.owns_point(&node.handle, point)? {
+                    self.guard()?;
+                    return Ok(format!(
+                        "Found {} after {attempt} scrolls.",
+                        node.info.label
+                    ));
                 }
             }
             if attempt == 8 || Instant::now() >= end {

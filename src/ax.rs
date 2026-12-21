@@ -188,6 +188,22 @@ fn info(element: &Element) -> Option<Info> {
         .iter()
         .filter_map(|key| element.string(key))
         .find(|s| !s.trim().is_empty())
+        .or_else(|| {
+            // Some apps attach the accessible label to a separate title element.
+            if !matches!(
+                role.as_str(),
+                "AXTextField" | "AXComboBox" | "AXTextArea" | "AXButton"
+            ) {
+                return None;
+            }
+            let title = element.child("AXTitleUIElement")?;
+            if title.string("AXRole")?.as_str() != "AXStaticText" {
+                return None;
+            }
+            title
+                .string("AXTitle")
+                .or_else(|| title.string("AXDescription"))
+        })
         .unwrap_or_default();
     Some(Info {
         role,
@@ -525,6 +541,17 @@ impl Interaction {
         Ok(())
     }
     pub fn verify(&mut self, engine: &mut crate::needle::Engine) -> Result<(), String> {
+        match self.visual_observation(engine, false)? {
+            Observation::Ready(()) => Ok(()),
+            Observation::Waiting(message) => Err(message.into()),
+        }
+    }
+
+    pub fn visual_observation(
+        &mut self,
+        engine: &mut crate::needle::Engine,
+        workflow: bool,
+    ) -> Result<Observation<()>, String> {
         self.check()?;
         let rect = self
             .handle
@@ -533,14 +560,26 @@ impl Interaction {
         if self.mirage_verified_bounds.is_some_and(|old| old != rect) {
             return Err("Control moved. Inspect again.".into());
         }
+        if workflow && !pointer::visible_center(self, rect)? {
+            return Ok(Observation::Waiting(
+                "The target is covered or outside the visible window.",
+            ));
+        }
         let observation = engine.control_image(rect)?;
+        self.check()?;
+        if self.handle.bounds() != Some(rect) {
+            return Err("Control moved during visual verification.".into());
+        }
         if !confirms_label(&observation, &self.target.label) {
-            return Err(
-                "Mirage could not confirm the label. Make the control visible and retry.".into(),
-            );
+            return Ok(Observation::Waiting(
+                "Mirage could not confirm the label. Make the control visible and retry.",
+            ));
+        }
+        if workflow && !pointer::visible_center(self, rect)? {
+            return Err("Target became obscured during verification.".into());
         }
         self.mirage_verified_bounds = Some(rect);
-        self.check()
+        Ok(Observation::Ready(()))
     }
     pub fn execute(mut self, engine: &mut crate::needle::Engine) -> Result<(), String> {
         if self.mirage_verified_bounds.is_some() {
