@@ -102,13 +102,18 @@ final class Listener: ObservableObject {
             guard Self.wakePhrase(text) else { return }
             self.pcm.removeAll()
             session.open()
-            session.request("preview", voice: true)
+            DispatchQueue.main.asyncAfter(deadline: .now()+0.15) {
+                guard self.generation == token, session.panel.isKeyWindow, session.mode == "command",
+                      session.text.isEmpty, !session.ready, !session.busy else { return }
+                session.request("preview", voice: true)
+            }
         }
     }
 
     static func wakePhrase(_ text: String) -> Bool {
         let words = text.lowercased().split(whereSeparator: { !$0.isLetter })
-        return words == ["hey","sezi"]
+        // Whistle transcribes the English synthetic pronunciation as “Caesy”.
+        return words == ["hey","sezi"] || words == ["hey","caesy"]
     }
 
     static func samples(_ bytes: Data) -> [Int16] {

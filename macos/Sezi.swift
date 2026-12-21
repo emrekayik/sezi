@@ -460,7 +460,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
     }
 
     private func checkPermissions() {
-        guard Listener.wakePhrase("Hey, Sezi!"), !Listener.wakePhrase("Don't say hey Sezi"),
+        guard Listener.wakePhrase("Hey, Sezi!"), Listener.wakePhrase("Hey Caesy."), !Listener.wakePhrase("Don't say hey Sezi"),
               Listener.samples(Data([1,0,255,255,0])) == [1,-1],
               windowFrame("right", .zero, CGRect(x: 0, y: 0, width: 1200, height: 800))?.minX == 600 else {
             print("Audio and window checks failed.")
