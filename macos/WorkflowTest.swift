@@ -2,6 +2,9 @@ import AppKit
 
 // A disposable target for the opt-in integration check. No other app receives actions.
 private final class TestButton: NSButton {
+    override func mouseDown(with event: NSEvent) {}
+    override func performClick(_ sender: Any?) {}
+
     override func accessibilityPerformPress() -> Bool {
         guard isEnabled, let action else { return false }
         return NSApp.sendAction(action, to: target, from: self)
@@ -21,10 +24,22 @@ final class WorkflowTest: NSObject {
         let next = TestButton(title: "Next", target: self, action: #selector(clicked(_:)))
         next.frame = NSRect(x: 100, y: 100, width: 160, height: 36)
         window.contentView?.addSubview(next)
-        window.title = "Sezi workflow test"
+        window.title = "Sezi automatic test · No input needed"
+        let status = NSTextField(labelWithString: "Testing window controls… Please wait.")
+        status.frame = NSRect(x: 32, y: 175, width: 365, height: 28)
+        window.contentView?.addSubview(status)
         window.center()
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
+        waitForFocus(30)
+    }
+
+    private func waitForFocus(_ remaining: Int) {
+        guard remaining > 0 else { print("Test window did not acquire focus."); exit(1) }
+        if !window.isKeyWindow || NSWorkspace.shared.frontmostApplication?.processIdentifier != getpid() {
+            DispatchQueue.main.asyncAfter(deadline: .now()+0.1) { self.waitForFocus(remaining-1) }
+            return
+        }
         initial = window.frame
         session.target = NSRunningApplication.current
         session.spokenFeedback = false
@@ -34,6 +49,7 @@ final class WorkflowTest: NSObject {
     }
 
     @objc private func clicked(_ sender: NSButton) {
+        print("Test control:", sender.title, "key:",window.isKeyWindow,"frame:",window.frame)
         clicks += 1
         resized = window.frame != initial
         if clicks == 1 {
@@ -51,7 +67,7 @@ final class WorkflowTest: NSObject {
         if executing {
             guard clicks == 2, resized, abs(window.frame.width-initial.width) < 3,
                   session.message == "Completed 4 steps." else {
-                print("Workflow failed", clicks, resized, session.message)
+                print("Workflow failed", clicks, resized, session.message, "key:",window.isKeyWindow, "frame:", window.frame)
                 exit(1)
             }
             print("Workflow passed: tile, Next, delayed Done, restore")
