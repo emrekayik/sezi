@@ -30,10 +30,8 @@ final class WorkflowTest: NSObject {
         clicks += 1
         resized = window.frame != initial
         if clicks == 1 {
-            sender.isEnabled = false
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.55) {
                 sender.title = "Done"
-                sender.isEnabled = true
             }
         }
     }

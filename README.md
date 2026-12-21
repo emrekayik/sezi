@@ -41,13 +41,71 @@ Use **Command** for typed requests and five-second voice commands. The
 microphone uses FFmpeg from Homebrew. Needle can open apps, scroll, or
 target a named control in the original app without switching tabs. Try
 **Click the Save button**, **Focus the Search field** or **Fill the Name
-field with Alice**. Request one UI action at a time.
+field with Alice**. Use one action per workflow step.
 
 Enable **Verify UI with Mirage** to check visible control labels. This is
 off by default. When enabled, Sezi hides the panel for a named control,
 checks a crop of that control and repeats the check before execution.
 An unsuccessful check blocks the action. Icon-only controls may have no
 visible label. Desktop and pointer commands skip this visual check.
+
+### Workflows in the menu app
+
+Join up to eight requests with **then** or line breaks. For example, try
+**Open Safari then move the window to the left half then open a new tab**.
+Needle plans each step locally. Check the complete preview before running.
+The sequence is fixed. Sezi checks the foreground app after a launch and
+resolves each named control from the current window as the step begins.
+It retries observation up to ten times, never a failed click. With Mirage
+enabled, each named control is verified at execution time. The progress
+overlay stays hidden during Mirage use to keep it out of screen captures.
+
+Escape stops the next step or interrupts a cooperative action. Sezi checks
+a 60-second budget between steps and observations. An in-flight system
+operation may finish later. Stopping does not undo earlier steps. Raw typing
+and key presses are unavailable in sequences. Use named controls instead.
+
+| Request | Behavior |
+| --- | --- |
+| Move the window to the left half | Tile the focused window on its current display. Right also works. |
+| Center the window | Keep its size and move it to the center. |
+| Maximize the window | Use the visible display area. Apps can enforce their own minimum size. |
+| Restore the window | Restore the previous frame of the same window in this session. |
+| Go back, Go forward, Reload the page | Send the corresponding shortcut to a focused supported browser. |
+| Open a new tab, Next tab, Previous tab | Use browser shortcuts. Tab order depends on browser preferences. |
+| Play the third video | Pick by vertical, then horizontal center of visible YouTube watch links, up to tenth. |
+
+Browser shortcuts target Safari, Chrome, Firefox, Edge, Brave or Arc.
+The shortcuts do not verify page load. Keep the intended browser focused.
+
+### Hands-free controls
+
+- **Hold to talk** records until release or 12 seconds. The microphone button
+  still captures a five-second request.
+- **Listen for Hey Sezi** in the waveform menu starts a local FFmpeg stream.
+  Grant Microphone access first. The menu shows **Listening**. Say **Hey Sezi**
+  alone, wait for the panel, then give a five-second command. This uses
+  overlapping Whistle transcripts, including the phonetic spelling “Hey Caesy”.
+  Accuracy and resource use depend on audio conditions. Recognition pauses
+  during panel use. The stream stays active until switched off or Sezi quits.
+  Audio stays in memory. The listener starts off each launch.
+- **Spoken feedback** uses the system voice for short status messages. It
+  does not read notes, clipboard contents or action arguments aloud.
+
+### Routines, notes and history
+
+In **Memory → Routines**, save a trigger such as **Start work** and steps such
+as **Open Safari then move the window to the left half**. Type or speak the
+trigger to preview the routine. Matching ignores case and terminal punctuation.
+A routine takes priority over a normal request with the same name. No automatic
+execution or nested expansion occurs.
+
+Use **Memory → Notes** to save a named note. Type **Recall project** to see
+the note named **project**. Notes are data and never become actions. Edit
+or delete records from their respective tabs. Both use the local unencrypted
+SQLite database. **History** is opt-in and retains up to 50 successful action
+types with timestamps in local app preferences. Clear it in the History tab.
+Turning history off stops new entries.
 
 ### Permissions
 
@@ -318,7 +376,7 @@ with a separate label.
 
 ## Local preferences
 
-Sezi stores only the app aliases and preferred volume you explicitly save.
+The Preferences tab stores the app aliases and preferred volume you explicitly save.
 The CLI and menu app share a local SQLite file at
 `~/Library/Application Support/Sezi/memory.sqlite3`. It is unencrypted
 and created with owner-only permissions. Do not store secrets here.
@@ -339,8 +397,8 @@ Interactive equivalents are `/remember editor Visual Studio Code`, `/memory`,
 to delete all preferences. Saving the same name updates it. Commands like
 “Close my editor” resolve the preference before Needle inference. Sezi rejects
 a different target or extra actions and still requires review for execution.
-No command history, audio, screenshots, OCR, clipboard or field contents
-are written to the memory database.
+The database stores explicit entries, including the full steps of saved routines.
+It does not automatically archive commands, audio, screenshots or clipboard data.
 
 ### Follow-up commands
 
