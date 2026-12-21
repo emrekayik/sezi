@@ -2,13 +2,14 @@ mod needle;
 use sezi::Plan;
 use std::{
     env,
-    io::{self, Read},
+    io::{self, IsTerminal, Read, Write},
     process::ExitCode,
 };
 
 const HELP: &str = r#"Sezi • Local desktop assistant
 
   sezi "Please launch Chrome and turn the volume down to 40%"
+  sezi --interactive | -i
   sezi --apps
   sezi [--execute] --json < plan.json
 
@@ -27,6 +28,9 @@ fn run() -> Result<(), String> {
     }
     let execute = args.next_if(|s| s == "--execute").is_some();
     let input = args.next().ok_or("Missing command.")?;
+    if matches!(input.as_str(), "--interactive" | "-i") && !execute && args.peek().is_none() {
+        return interactive();
+    }
     if input == "--apps" && !execute && args.peek().is_none() {
         for path in sezi::Apps::discover().paths() {
             println!("{}", path.display());
@@ -49,7 +53,7 @@ fn run() -> Result<(), String> {
         if args.next().is_some() {
             return Err("Quote the entire prompt.".into());
         }
-        return preview(needle::plan(&prompt)?, false);
+        return preview(&needle::Engine::load()?.plan(&prompt)?, false);
     }
     if args.next().is_some() {
         return Err("The --json option reads a plan from stdin.".into());
@@ -62,13 +66,89 @@ fn run() -> Result<(), String> {
     if raw.len() > 65536 {
         return Err("Plan exceeds 64 KiB.".into());
     }
-    preview(Plan::from_json(&raw)?, execute)
+    preview(&Plan::from_json(&raw)?, execute)
 }
 
-fn preview(plan: Plan, execute: bool) -> Result<(), String> {
+fn read_line(label: &str) -> Result<Option<String>, String> {
+    eprint!("{label}");
+    io::stderr().flush().map_err(|e| e.to_string())?;
+    let mut line = String::new();
+    if io::stdin()
+        .read_line(&mut line)
+        .map_err(|e| e.to_string())?
+        == 0
+    {
+        return Ok(None);
+    }
+    Ok(Some(line.trim().to_owned()))
+}
+
+fn interactive() -> Result<(), String> {
+    const GUIDE: &str = "Enter an English request. /run reviews and executes the last preview. /cancel discards it. /apps lists installed apps. /quit exits.";
+    let mut engine = needle::Engine::load()?;
+    let mut pending: Option<Plan> = None;
+    eprintln!("Sezi • Needle 3\n{GUIDE}");
+    while let Some(line) = read_line("sezi> ")? {
+        match line.as_str() {
+            "" => continue,
+            "/help" => eprintln!("{GUIDE}"),
+            "/exit" | "/quit" => break,
+            "/apps" => {
+                for path in sezi::Apps::discover().paths() {
+                    eprintln!("{:?}", path);
+                }
+            }
+            "/cancel" => {
+                pending = None;
+                eprintln!("Preview discarded.");
+            }
+            "/run" => {
+                let Some(plan) = pending.take() else {
+                    eprintln!("No pending preview.");
+                    continue;
+                };
+                if !io::stdin().is_terminal() || !io::stderr().is_terminal() {
+                    eprintln!("Execution requires an interactive terminal.");
+                    continue;
+                }
+                eprintln!(
+                    "{}",
+                    serde_json::to_string_pretty(&plan).map_err(|e| e.to_string())?
+                );
+                if read_line("Execute these actions? Type yes to confirm: ")?.as_deref()
+                    != Some("yes")
+                {
+                    eprintln!("Cancelled.");
+                    continue;
+                }
+                match plan.execute() {
+                    Ok(()) => eprintln!("Actions completed."),
+                    Err(e) => eprintln!("Sezi: {e}"),
+                }
+            }
+            _ => {
+                pending = None;
+                if line.starts_with('/') {
+                    eprintln!("Unknown command. Try /help.");
+                    continue;
+                }
+                match engine.plan(&line) {
+                    Ok(plan) => {
+                        preview(&plan, false)?;
+                        pending = Some(plan);
+                    }
+                    Err(e) => eprintln!("Sezi: {e}"),
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn preview(plan: &Plan, execute: bool) -> Result<(), String> {
     println!(
         "{}",
-        serde_json::to_string_pretty(&plan).map_err(|e| e.to_string())?
+        serde_json::to_string_pretty(plan).map_err(|e| e.to_string())?
     );
     if execute {
         plan.execute()?;

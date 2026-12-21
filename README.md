@@ -38,6 +38,19 @@ Needle 3 handles every English prompt. The optional `--needle` flag remains
 available for compatibility. Prompts always produce previews. If inference
 fails, Sezi returns an error. Apps must be installed before execution.
 
+## Interactive terminal
+
+Run `cargo run -- -i` or `sezi --interactive` after setup. Needle loads once
+and resets its context before each request. Enter a prompt such as
+`What apps are running?` to preview the JSON plan.
+
+- `/run` shows the last plan again. Type `yes` to execute it once.
+- `/cancel` clears the preview. A new request also clears it, even on failure.
+- `/apps` lists installed bundles. `/help` shows commands. `/quit` exits.
+
+Piped input supports previews only. Interactive execution requires a terminal
+for both stdin and stderr.
+
 ## Desktop actions
 
 | English prompt | Execution behavior |
@@ -71,7 +84,7 @@ JSON input works without model setup. Preview the sample plan with this command.
 cargo run -- --json < examples/plan.json
 ```
 
-Only `--execute --json` applies actions.
+Outside interactive mode, only `--execute --json` applies actions.
 JSON goes to stdout and status messages go to stderr. All input paths share
 the same application list, volume limits and maximum of eight actions.
 JSON input is limited to 64 KiB. Sezi validates the entire plan before execution.

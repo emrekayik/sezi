@@ -175,3 +175,30 @@ fn desktop_prompts() {
         }
     }
 }
+
+#[test]
+#[ignore = "requires ./setup-needle.sh"]
+fn interactive_session_resets_and_never_executes_piped_input() {
+    use std::{io::Write, process::Stdio};
+    let mut child = Command::new(env!("CARGO_BIN_EXE_sezi"))
+        .arg("-i")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child.stdin.take().unwrap().write_all(b"Open Figma\n/cancel\n/run\nClose Spotify\nDon't open Safari\n/run\nWhat apps are running?\n/run\n/quit\nOpen Safari\n").unwrap();
+    let output = child.wait_with_output().unwrap();
+    let status = String::from_utf8(output.stderr).unwrap();
+    assert!(output.status.success(), "{status}");
+    assert_eq!(status.matches("No pending preview.").count(), 2, "{status}");
+    assert!(status.contains("Execution requires an interactive terminal."));
+    let plans: Vec<_> = serde_json::Deserializer::from_slice(&output.stdout)
+        .into_iter::<serde_json::Value>()
+        .map(|v| v.unwrap()["tool_calls"][0]["name"].clone())
+        .collect();
+    assert_eq!(
+        plans,
+        ["open_application", "quit_application", "list_applications"]
+    );
+}
