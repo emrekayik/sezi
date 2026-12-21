@@ -38,6 +38,25 @@ Needle 3 handles every English prompt. The optional `--needle` flag remains
 available for compatibility. Prompts always produce previews. If inference
 fails, Sezi returns an error. Apps must be installed before execution.
 
+## English voice commands
+
+Install FFmpeg and fetch the optional Whistle weights once. Text commands still
+work without either dependency.
+
+```sh
+brew install ffmpeg
+./setup-needle.sh --voice
+cargo run -- --audio command.wav
+```
+
+Use a local WAV file between 0.25 and 30 seconds long. FFmpeg converts the audio
+to 16 kHz mono in memory. Whistle transcribes it locally in English and Needle 3
+plans the request. Check both the transcript on stderr and the JSON on stdout.
+Transcription can change names or numbers. Speech never authorizes execution.
+
+Run `./tests/voice.sh` on macOS with the Samantha voice installed for a synthetic
+speech test that checks the resulting plan without opening the microphone.
+
 ## Interactive terminal
 
 Run `cargo run -- -i` or `sezi --interactive` after setup. Needle loads once

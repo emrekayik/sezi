@@ -46,6 +46,7 @@ fn decode(bytes: &[u8]) -> Result<Plan, String> {
 pub struct Engine {
     library: Library,
     _weights: Vec<u8>,
+    whistle: Option<Vec<u8>>,
     _tools: CString,
 }
 
@@ -76,9 +77,80 @@ impl Engine {
             Ok(Self {
                 library: lib,
                 _weights: weights,
+                whistle: None,
                 _tools: tools,
             })
         }
+    }
+
+    pub fn load_whistle(&mut self) -> Result<(), String> {
+        if self.whistle.is_some() {
+            return Ok(());
+        }
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(".cactus/whistle.cact");
+        let weights = fs::read(path)
+            .map_err(|e| format!("Run ./setup-needle.sh --voice to install Whistle. {e}"))?;
+        // SAFETY: Same Cactus model loader as Needle. Keep both weight buffers alive.
+        unsafe {
+            type Load = unsafe extern "C" fn(*const u8, u64) -> c_int;
+            let load = self
+                .library
+                .get::<Load>(b"cactus_load")
+                .map_err(|e| e.to_string())?;
+            if load(weights.as_ptr(), weights.len() as u64) < 0 {
+                return Err("Cannot load Whistle.".into());
+            }
+        }
+        self.whistle = Some(weights);
+        Ok(())
+    }
+
+    pub fn speech_plan(&mut self, samples: &[f32]) -> Result<Plan, String> {
+        self.load_whistle()?;
+        let mut buffer = vec![0u8; 262144];
+        let count = c_int::try_from(samples.len()).map_err(|_| "Audio too long.")?;
+        // SAFETY: Cactus 4.2.2 expects mono 16 kHz f32, sample count, language,
+        // optional keywords, timestamp flag and a writable byte buffer with capacity.
+        unsafe {
+            type Transcribe = unsafe extern "C" fn(
+                *const f32,
+                c_int,
+                *const c_char,
+                *const c_char,
+                c_int,
+                *mut u8,
+                c_int,
+            ) -> c_int;
+            let transcribe = self
+                .library
+                .get::<Transcribe>(b"cactus_transcribe")
+                .map_err(|e| e.to_string())?;
+            if transcribe(
+                samples.as_ptr(),
+                count,
+                c"en".as_ptr(),
+                null(),
+                0,
+                buffer.as_mut_ptr(),
+                buffer.len() as c_int,
+            ) < 0
+            {
+                return Err("Whistle transcription failed.".into());
+            }
+        }
+        #[derive(Deserialize)]
+        struct Transcript {
+            text: String,
+        }
+        let raw = CStr::from_bytes_until_nul(&buffer).map_err(|_| "Truncated Whistle response.")?;
+        let transcript: Transcript = serde_json::from_slice(raw.to_bytes())
+            .map_err(|e| format!("Invalid Whistle response: {e}"))?;
+        let text = transcript.text.trim();
+        if text.is_empty() {
+            return Err("Whistle detected no speech.".into());
+        }
+        eprintln!("Transcript: {text:?}");
+        self.plan(text)
     }
 
     pub fn plan(&mut self, prompt: &str) -> Result<Plan, String> {

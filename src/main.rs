@@ -1,3 +1,4 @@
+mod audio;
 mod needle;
 use sezi::Plan;
 use std::{
@@ -9,6 +10,7 @@ use std::{
 const HELP: &str = r#"Sezi • Local desktop assistant
 
   sezi "Please launch Chrome and turn the volume down to 40%"
+  sezi --audio command.wav
   sezi --interactive | -i
   sezi --apps
   sezi [--execute] --json < plan.json
@@ -36,6 +38,14 @@ fn run() -> Result<(), String> {
             println!("{}", path.display());
         }
         return Ok(());
+    }
+    if input == "--audio" && !execute {
+        let file = args.next().ok_or("Expected a WAV file after --audio.")?;
+        if args.next().is_some() {
+            return Err("Expected a single WAV file.".into());
+        }
+        let samples = audio::wav(&file)?;
+        return preview(&needle::Engine::load()?.speech_plan(&samples)?, false);
     }
     if input != "--json" {
         if execute {
