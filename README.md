@@ -38,14 +38,23 @@ Needle 3 handles every English prompt. The optional `--needle` flag remains
 available for compatibility. Prompts always produce previews. If inference
 fails, Sezi returns an error. Apps must be installed before execution.
 
-## Local image analysis
+## Local screen and image analysis
 
 Install the optional Mirage model with `./setup-needle.sh --vision`. Include
 `--voice` in the same command to install Whistle too.
 
 ```sh
+cargo run -- --screen
+cargo run -- --region
 cargo run -- --image tests/fixtures/open-safari.png
 ```
+
+On macOS, `--screen` analyzes the main display once. Use `--region` and drag
+over a smaller area for fine text. Escape cancels selection. If capture fails,
+check the terminal's Screen Recording permission in System Settings. Sezi
+decodes the capture inside a private temporary directory and deletes the
+directory before running Mirage. The separate screenshot action still saves
+a PNG under Pictures. OCR results can contain private text in terminal logs.
 
 Sezi accepts PNG and JPEG files up to 64 MiB and 8192 pixels per side.
 The JSON includes image dimensions, scene attributes, detected objects and
@@ -86,6 +95,8 @@ Run `cargo run -- -i` or `sezi --interactive` after setup. Needle loads once
 and resets its context before each request. Enter a prompt such as
 `What apps are running?` to preview the JSON plan.
 
+- `/screen` and `/region` capture once. `/image FILE` analyzes an existing image.
+  Each clears the pending plan. No visual result can be executed with `/run`.
 - `/voice` records five seconds. Use `/voice 8` for eight seconds.
 - `/run` shows the last plan again. Type `yes` to execute it once.
 - `/cancel` clears the preview. A new request also clears it, even on failure.

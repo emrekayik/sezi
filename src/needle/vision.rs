@@ -28,7 +28,49 @@ fn read_image(path: &Path) -> Result<RgbImage, String> {
     Ok(image.into_rgb8())
 }
 
+#[cfg(target_os = "macos")]
+fn capture(region: bool) -> Result<RgbImage, String> {
+    use std::{os::unix::fs::PermissionsExt, process::Command};
+    let dir = tempfile::Builder::new()
+        .prefix("sezi-")
+        .permissions(fs::Permissions::from_mode(0o700))
+        .tempdir()
+        .map_err(|e| format!("Cannot create private capture directory: {e}"))?;
+    let path = dir.path().join("screen.png");
+    let mut cmd = Command::new("/usr/sbin/screencapture");
+    cmd.args(["-x", "-t", "png"]);
+    if region {
+        cmd.args(["-i", "-s"]);
+    } else {
+        cmd.arg("-m");
+    }
+    let status = cmd
+        .arg(&path)
+        .status()
+        .map_err(|e| format!("Cannot start screen capture: {e}"))?;
+    let result = if status.success() && path.is_file() {
+        read_image(&path)
+    } else {
+        Err("Screen capture cancelled or unavailable. Check Screen Recording access for your terminal.".into())
+    };
+    dir.close()
+        .map_err(|e| format!("Cannot remove temporary screen capture: {e}"))?;
+    result
+}
+
 impl Engine {
+    #[cfg(target_os = "macos")]
+    pub fn screen(&mut self, region: bool) -> Result<Value, String> {
+        self.load_mirage()?;
+        let rgb = capture(region)?;
+        self.describe(&rgb)
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    pub fn screen(&mut self, _: bool) -> Result<Value, String> {
+        Err("Screen capture requires macOS.".into())
+    }
+
     fn load_mirage(&mut self) -> Result<(), String> {
         if self.mirage.is_some() {
             return Ok(());

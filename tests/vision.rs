@@ -36,3 +36,53 @@ fn recognized_commands_remain_observations() {
     assert!(result.get("tool_calls").is_none());
     assert!(sezi::Plan::from_json(std::str::from_utf8(&output.stdout).unwrap()).is_err());
 }
+
+#[test]
+fn screen_capture_rejects_extra_arguments_and_execute() {
+    for args in [
+        ["--execute", "--screen"],
+        ["--region", "extra"],
+        ["--screen", "--execute"],
+    ] {
+        let result = Command::new(env!("CARGO_BIN_EXE_sezi"))
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(!result.status.success() && result.stdout.is_empty());
+    }
+}
+
+#[test]
+#[ignore = "requires ./setup-needle.sh --vision"]
+fn interactive_vision_discards_pending_actions_and_keeps_needle_working() {
+    use std::{io::Write, process::Stdio};
+    let mut child = Command::new(env!("CARGO_BIN_EXE_sezi"))
+        .arg("-i")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    writeln!(
+        child.stdin.take().unwrap(),
+        "Open Figma\n/image {FIXTURE}\n/run\n/screen\n/region\nOpen Figma\n/quit"
+    )
+    .unwrap();
+    let out = child.wait_with_output().unwrap();
+    let status = String::from_utf8(out.stderr).unwrap();
+    assert!(out.status.success(), "{status}");
+    assert!(status.contains("No pending preview."));
+    assert_eq!(
+        status
+            .matches("Interactive screen capture requires a terminal.")
+            .count(),
+        2
+    );
+    let results = serde_json::Deserializer::from_slice(&out.stdout)
+        .into_iter::<serde_json::Value>()
+        .collect::<Result<Vec<_>, _>>()
+        .unwrap();
+    assert_eq!(results.len(), 3, "{status}");
+    assert_eq!(results[0], results[2]);
+    assert_eq!(results[1]["mirage"]["text"][0]["string"], "Open Safari");
+}

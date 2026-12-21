@@ -10,6 +10,7 @@ use std::{
 const HELP: &str = r#"Sezi • Local desktop assistant
 
   sezi "Please launch Chrome and turn the volume down to 40%"
+  sezi --screen | --region
   sezi --image picture.png
   sezi --voice [seconds]
   sezi --audio command.wav
@@ -42,6 +43,12 @@ fn run() -> Result<(), String> {
             println!("{}", path.display());
         }
         return Ok(());
+    }
+    if matches!(input.as_str(), "--screen" | "--region") && !execute {
+        if args.next().is_some() {
+            return Err("Use --screen or --region without arguments.".into());
+        }
+        return show(&needle::Engine::load()?.screen(input == "--region")?);
     }
     if input == "--image" && !execute {
         let file = args.next().ok_or("Expected a PNG or JPEG file.")?;
@@ -132,7 +139,7 @@ fn request(engine: &mut needle::Engine, line: &str) -> Result<Plan, String> {
 }
 
 fn interactive() -> Result<(), String> {
-    const GUIDE: &str = "Enter an English request or /voice [seconds] to record. /run reviews and executes the last preview. /cancel discards it. /apps lists installed apps. /quit exits.";
+    const GUIDE: &str = "Enter an English request or /voice [seconds] to record. /screen analyzes the main display. /region lets you select an area. /image FILE analyzes a file. /run reviews and executes the last preview. /cancel discards it. /apps lists installed apps. /quit exits.";
     let mut engine = needle::Engine::load()?;
     let mut pending: Option<Plan> = None;
     eprintln!("Sezi • Needle 3\n{GUIDE}");
@@ -144,6 +151,24 @@ fn interactive() -> Result<(), String> {
             "/apps" => {
                 for path in sezi::Apps::discover().paths() {
                     eprintln!("{:?}", path);
+                }
+            }
+            "/screen" | "/region" => {
+                pending = None;
+                if !io::stdin().is_terminal() {
+                    eprintln!("Interactive screen capture requires a terminal.");
+                    continue;
+                }
+                match engine.screen(line == "/region") {
+                    Ok(result) => show(&result)?,
+                    Err(e) => eprintln!("Sezi: {e}"),
+                }
+            }
+            _ if line.starts_with("/image ") => {
+                pending = None;
+                match engine.image(std::path::Path::new(line[7..].trim())) {
+                    Ok(result) => show(&result)?,
+                    Err(e) => eprintln!("Sezi: {e}"),
                 }
             }
             "/cancel" => {
