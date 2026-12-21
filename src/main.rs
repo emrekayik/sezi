@@ -161,6 +161,17 @@ fn run() -> Result<(), String> {
     if raw.len() > 65536 {
         return Err("Plan exceeds 64 KiB.".into());
     }
+    #[cfg(target_os = "macos")]
+    if let Ok(plan) = serde_json::from_str::<ax::pointer::PointerPlan>(&raw) {
+        plan.validate()?;
+        show(&plan)?;
+        if execute {
+            for value in plan.execute(None)? {
+                eprintln!("{value:?}");
+            }
+        }
+        return Ok(());
+    }
     preview(&Plan::from_json(&raw)?, execute)
 }
 
@@ -204,6 +215,8 @@ fn request(engine: &mut needle::Engine, line: &str) -> Result<Intent, String> {
 #[derive(serde::Serialize)]
 #[serde(untagged)]
 enum Pending {
+    #[cfg(target_os = "macos")]
+    Pointer(ax::pointer::PointerPlan),
     Plan(Plan),
     #[cfg(target_os = "macos")]
     Accessibility(ax::Interaction),
@@ -216,6 +229,8 @@ type Tree = ();
 
 fn resolve(intent: Intent, tree: Option<&Tree>) -> Result<Pending, String> {
     match intent {
+        #[cfg(target_os = "macos")]
+        Intent::Pointer(task) => Ok(Pending::Pointer(task)),
         Intent::Desktop(plan) => Ok(Pending::Plan(plan)),
         #[cfg(target_os = "macos")]
         Intent::Control(control) => {
@@ -264,6 +279,8 @@ impl Pending {
     ) -> Result<Vec<String>, String> {
         engine.context = Default::default();
         match self {
+            #[cfg(target_os = "macos")]
+            Self::Pointer(task) => task.execute(target),
             Self::Plan(plan) => {
                 #[cfg(target_os = "macos")]
                 let results = plan.execute_for(target)?;
@@ -283,7 +300,7 @@ impl Pending {
 }
 
 fn interactive() -> Result<(), String> {
-    const GUIDE: &str = "Enter an English request or /voice [seconds] to record. /screen analyzes the main display. /region lets you select an area. /image FILE analyzes a file. /visual REQUEST verifies the target with Mirage. /ui REQUEST targets a named control. /ax [PID] or /menus [PID] lists controls. /press ID, /focus ID or /set ID text previews an action. /context shows recent targets. /reset clears session context. /memory lists saved preferences. /remember NAME VALUE saves one. /forget NAME deletes it. /run reviews and executes the last preview. /cancel discards it. /apps lists installed apps. /quit exits.";
+    const GUIDE: &str = "Enter an English request or /voice [seconds] to record. /screen analyzes the main display. /region lets you select an area. /image FILE analyzes a file. /visual REQUEST verifies the target with Mirage. /ui REQUEST targets a named control. /ax [PID] or /menus [PID] lists controls. /press ID, /focus ID or /set ID text previews an action. /mouse GESTURE X Y previews pointer input. /context shows recent targets. /reset clears session context. /memory lists saved preferences. /remember NAME VALUE saves one. /forget NAME deletes it. /run reviews and executes the last preview. /cancel discards it. /apps lists installed apps. /quit exits.";
     let mut engine = needle::Engine::load()?;
     let mut pending: Option<Pending> = None;
     let mut snapshot: Option<Tree> = None;
@@ -304,6 +321,17 @@ fn interactive() -> Result<(), String> {
                 {
                     Ok(entries) => show(&entries)?,
                     Err(error) => eprintln!("Sezi: {error}"),
+                }
+            }
+            #[cfg(target_os = "macos")]
+            _ if line.starts_with("/mouse ") => {
+                pending = None;
+                match ax::pointer::manual(&line) {
+                    Ok(plan) => {
+                        show(&plan)?;
+                        pending = Some(Pending::Pointer(plan));
+                    }
+                    Err(e) => eprintln!("Sezi: {e}"),
                 }
             }
             "/context" => show(engine.context.current())?,
@@ -417,7 +445,12 @@ fn interactive() -> Result<(), String> {
                     snapshot = None;
                 }
                 match plan.execute(&mut engine, None) {
-                    Ok(_) => eprintln!("Actions completed."),
+                    Ok(results) => {
+                        for result in results {
+                            eprintln!("{result:?}");
+                        }
+                        eprintln!("Actions completed.");
+                    }
                     Err(e) => eprintln!("Sezi: {e}"),
                 }
             }

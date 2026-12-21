@@ -1,0 +1,334 @@
+//! Core Graphics events in global screen points. Check window ownership before posting.
+use super::*;
+use core_foundation::base::CFTypeRef;
+use serde::Deserialize;
+use std::{ffi::c_void, thread};
+
+#[derive(Serialize, Deserialize, Debug, PartialEq, Clone, Copy)]
+#[serde(rename_all = "lowercase")]
+pub enum Direction {
+    Up,
+    Down,
+}
+
+#[derive(Serialize, Deserialize, Debug, PartialEq, Clone, Copy)]
+#[serde(rename_all = "snake_case")]
+pub enum Gesture {
+    Move,
+    Hover,
+    Click,
+    DoubleClick,
+    RightClick,
+}
+
+#[derive(Serialize, Deserialize, Debug, PartialEq)]
+#[serde(
+    tag = "name",
+    content = "arguments",
+    rename_all = "snake_case",
+    deny_unknown_fields
+)]
+pub enum Task {
+    Scroll {
+        direction: Direction,
+    },
+    Mouse {
+        gesture: Gesture,
+        x: i32,
+        y: i32,
+    },
+    Drag {
+        x: i32,
+        y: i32,
+        to_x: i32,
+        to_y: i32,
+    },
+}
+
+#[derive(Serialize, Deserialize, Debug, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct PointerPlan {
+    pub tool_calls: [Task; 1],
+}
+
+impl PointerPlan {
+    pub fn validate(&self) -> Result<(), String> {
+        let valid = |x: i32, y: i32| x.unsigned_abs() <= 100000 && y.unsigned_abs() <= 100000;
+        match &self.tool_calls[0] {
+            Task::Mouse { x, y, .. } if !valid(*x, *y) => Err("Invalid screen coordinates.".into()),
+            Task::Drag { x, y, to_x, to_y } if !valid(*x, *y) || !valid(*to_x, *to_y) => {
+                Err("Invalid drag coordinates.".into())
+            }
+            _ => Ok(()),
+        }
+    }
+
+    pub fn execute(self, pid: Option<i32>) -> Result<Vec<String>, String> {
+        self.validate()?;
+        if pid.is_none() {
+            eprintln!("Switch to the target window within 3 seconds. Hold Escape to cancel.");
+            pause(3000)?;
+        }
+        let target = Target::current(pid)?;
+        match self.tool_calls.into_iter().next().unwrap() {
+            Task::Scroll { direction } => target.scroll(direction)?,
+            Task::Mouse { gesture, x, y } => target.gesture(gesture, Point::new(x, y))?,
+            Task::Drag { x, y, to_x, to_y } => {
+                target.drag(Point::new(x, y), Point::new(to_x, to_y))?
+            }
+        }
+        Ok(vec![])
+    }
+}
+
+#[derive(Clone, Copy)]
+#[repr(C)]
+struct Point {
+    x: f64,
+    y: f64,
+}
+impl Point {
+    fn new(x: i32, y: i32) -> Self {
+        Self {
+            x: x.into(),
+            y: y.into(),
+        }
+    }
+}
+
+#[link(name = "CoreGraphics", kind = "framework")]
+unsafe extern "C" {
+    fn CGEventCreateMouseEvent(
+        source: *const c_void,
+        kind: u32,
+        point: Point,
+        button: u32,
+    ) -> CFTypeRef;
+    fn CGEventCreateScrollWheelEvent2(
+        source: *const c_void,
+        unit: u32,
+        wheels: u32,
+        y: i32,
+        x: i32,
+        z: i32,
+    ) -> CFTypeRef;
+    fn CGEventSetLocation(event: CFTypeRef, point: Point);
+    fn CGEventSetIntegerValueField(event: CFTypeRef, field: u32, value: i64);
+    fn CGEventPost(tap: u32, event: CFTypeRef);
+    fn CGEventSourceKeyState(state: i32, key: u16) -> bool;
+}
+
+fn check_stop() -> Result<(), String> {
+    // SAFETY: Poll only the Escape virtual key (53) in combined session state.
+    if unsafe { CGEventSourceKeyState(0, 53) } {
+        Err("Cancelled with Escape.".into())
+    } else {
+        Ok(())
+    }
+}
+fn pause(ms: u64) -> Result<(), String> {
+    let until = Instant::now() + Duration::from_millis(ms);
+    while Instant::now() < until {
+        check_stop()?;
+        thread::sleep(Duration::from_millis(15));
+    }
+    check_stop()
+}
+
+fn mouse(kind: u32, point: Point, right: bool, count: i64) -> Result<(), String> {
+    // SAFETY: The event is owned until posting. Field 1 is kCGMouseEventClickState.
+    unsafe {
+        let raw = CGEventCreateMouseEvent(ptr::null(), kind, point, right.into());
+        if raw.is_null() {
+            return Err("Cannot create mouse event.".into());
+        }
+        let event = CFType::wrap_under_create_rule(raw);
+        if count > 0 {
+            CGEventSetIntegerValueField(raw, 1, count);
+        }
+        CGEventPost(0, event.as_CFTypeRef());
+    }
+    Ok(())
+}
+
+struct Target {
+    pid: i32,
+    window: Element,
+    system: Element,
+}
+impl Target {
+    fn current(expected: Option<i32>) -> Result<Self, String> {
+        let app = application(None)?;
+        let pid = app.pid()?;
+        if expected.is_some_and(|id| pid != id) {
+            return Err("Target application changed.".into());
+        }
+        let window = app.child("AXFocusedWindow").ok_or("No focused window.")?;
+        // SAFETY: The create rule transfers ownership of the system element.
+        let system = unsafe {
+            let raw = AXUIElementCreateSystemWide();
+            if raw.is_null() {
+                return Err("Cannot inspect the screen.".into());
+            }
+            Element(CFType::wrap_under_create_rule(raw.cast()))
+        };
+        Ok(Self {
+            pid,
+            window,
+            system,
+        })
+    }
+    fn guard(&self) -> Result<(), String> {
+        check_stop()?;
+        let app = self
+            .system
+            .child("AXFocusedApplication")
+            .ok_or("No active app.")?;
+        if app.pid()? != self.pid || app.child("AXFocusedWindow").as_ref() != Some(&self.window) {
+            return Err("Target window changed. Stopping.".into());
+        }
+        Ok(())
+    }
+    fn hit(&self, p: Point) -> Result<Element, String> {
+        self.guard()?;
+        let mut raw = ptr::null_mut();
+        // SAFETY: Copy returns an owned AX element under the screen point.
+        let hit = unsafe {
+            if AXUIElementCopyElementAtPosition(self.system.raw(), p.x as f32, p.y as f32, &mut raw)
+                != 0
+                || raw.is_null()
+            {
+                return Err("No accessible element at target.".into());
+            }
+            Element(CFType::wrap_under_create_rule(raw.cast()))
+        };
+        if hit.pid()? != self.pid
+            || (hit != self.window && hit.child("AXWindow").as_ref() != Some(&self.window))
+        {
+            return Err("Pointer target outside the active window.".into());
+        }
+        Ok(hit)
+    }
+    fn scroll(&self, direction: Direction) -> Result<(), String> {
+        let [x, y, w, h] = frame(&self.window).ok_or("Cannot locate window.")?;
+        let p = Point {
+            x: x + w * 0.55,
+            y: y + h * 0.55,
+        };
+        self.hit(p)?;
+        let delta = (h * 0.6).clamp(100., 750.) as i32;
+        let amount = if direction == Direction::Down {
+            -delta
+        } else {
+            delta
+        };
+        // SAFETY: One vertical wheel, pixel units. Keep the event alive through post.
+        unsafe {
+            let raw = CGEventCreateScrollWheelEvent2(ptr::null(), 0, 1, amount, 0, 0);
+            if raw.is_null() {
+                return Err("Cannot create scroll event.".into());
+            }
+            let event = CFType::wrap_under_create_rule(raw);
+            CGEventSetLocation(raw, p);
+            CGEventPost(0, event.as_CFTypeRef());
+        }
+        Ok(())
+    }
+    fn gesture(&self, gesture: Gesture, p: Point) -> Result<(), String> {
+        self.hit(p)?;
+        mouse(5, p, false, 0)?;
+        if matches!(gesture, Gesture::Move | Gesture::Hover) {
+            return Ok(());
+        }
+        pause(80)?;
+        let right = gesture == Gesture::RightClick;
+        let clicks = if gesture == Gesture::DoubleClick {
+            2
+        } else {
+            1
+        };
+        for count in 1..=clicks {
+            self.hit(p)?;
+            mouse(if right { 3 } else { 1 }, p, right, count)?;
+            mouse(if right { 4 } else { 2 }, p, right, count)?;
+            if count < clicks {
+                pause(60)?;
+            }
+        }
+        Ok(())
+    }
+    fn drag(&self, start: Point, end: Point) -> Result<(), String> {
+        self.hit(end)?;
+        self.hit(start)?;
+        mouse(5, start, false, 0)?;
+        mouse(1, start, false, 1)?;
+        let mut current = start;
+        let result = (|| {
+            for step in 1..=20 {
+                pause(15)?;
+                let t = f64::from(step) / 20.;
+                let p = Point {
+                    x: start.x + (end.x - start.x) * t,
+                    y: start.y + (end.y - start.y) * t,
+                };
+                self.hit(p)?;
+                mouse(6, p, false, 0)?;
+                current = p;
+            }
+            Ok(())
+        })();
+        // Always release, including cancellation or loss of focus.
+        let release = mouse(2, current, false, 1);
+        result.and(release)
+    }
+}
+
+fn frame(element: &Element) -> Option<[f64; 4]> {
+    let [x, y] = pair(&element.attribute("AXPosition")?, kAXValueTypeCGPoint)?;
+    let [w, h] = pair(&element.attribute("AXSize")?, kAXValueTypeCGSize)?;
+    ([x, y, w, h].iter().all(|v| v.is_finite()) && w > 0. && h > 0.).then_some([x, y, w, h])
+}
+
+pub fn manual(line: &str) -> Result<PointerPlan, String> {
+    let fields: Vec<_> = line.split_whitespace().collect();
+    let coordinate = |s: &str| {
+        s.parse::<i32>()
+            .map_err(|_| "Expected integer screen coordinates.")
+    };
+    let task = match fields.as_slice() {
+        ["/mouse", "drag", x, y, tx, ty] => Task::Drag {
+            x: coordinate(x)?,
+            y: coordinate(y)?,
+            to_x: coordinate(tx)?,
+            to_y: coordinate(ty)?,
+        },
+        ["/mouse", name, x, y] => Task::Mouse {
+            gesture: Gesture::deserialize(serde_json::Value::String(name.to_string()))
+                .map_err(|_| "Unknown mouse gesture.")?,
+            x: coordinate(x)?,
+            y: coordinate(y)?,
+        },
+        _ => return Err("Use /mouse GESTURE X Y or /mouse drag X Y TO_X TO_Y.".into()),
+    };
+    let plan = PointerPlan { tool_calls: [task] };
+    plan.validate()?;
+    Ok(plan)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn strict_pointer_arguments() {
+        assert!(manual("/mouse right_click 400 300").is_ok());
+        assert!(manual("/mouse drag 10 20 300 400").is_ok());
+        for bad in [
+            "/mouse click 0",
+            "/mouse hover 100001 10",
+            "/mouse drag 1 2 3",
+            "/mouse shell 10 20",
+        ] {
+            assert!(manual(bad).is_err());
+        }
+    }
+}

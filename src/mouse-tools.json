@@ -1,0 +1,21 @@
+[
+  {
+    "name": "scroll",
+    "description": "Scroll the current page up or down.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "direction": {
+          "type": "string",
+          "enum": [
+            "down",
+            "up"
+          ]
+        }
+      },
+      "required": [
+        "direction"
+      ]
+    }
+  }
+]

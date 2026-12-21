@@ -1,4 +1,5 @@
 //! Native macOS accessibility. Never read AXValue or turn labels into commands.
+pub mod pointer;
 use accessibility_sys::*;
 use core_foundation::{
     array::CFArray,

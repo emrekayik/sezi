@@ -26,12 +26,16 @@ pub enum Control {
 #[derive(Deserialize)]
 #[serde(untagged)]
 enum Call {
+    #[cfg(target_os = "macos")]
+    Pointer(crate::ax::pointer::Task),
     Control(Control),
     Desktop(Action),
 }
 
 #[derive(Debug, PartialEq)]
 pub enum Intent {
+    #[cfg(target_os = "macos")]
+    Pointer(crate::ax::pointer::PointerPlan),
     Desktop(Plan),
     Control(Control),
 }
@@ -74,14 +78,30 @@ fn decode(bytes: &[u8]) -> Result<Intent, String> {
     {
         return Ok(Intent::Control(control));
     }
+    #[cfg(target_os = "macos")]
+    if calls.len() == 1
+        && matches!(calls[0], Call::Pointer(_))
+        && let Some(Call::Pointer(task)) = calls.pop()
+    {
+        let plan = crate::ax::pointer::PointerPlan { tool_calls: [task] };
+        plan.validate()?;
+        return Ok(Intent::Pointer(plan));
+    }
     let actions = calls
         .into_iter()
         .map(|call| match call {
             Call::Desktop(action) => Ok(action),
-            Call::Control(_) => Err("Request one interface action at a time."),
+            _ => Err("Request one interface action at a time."),
         })
         .collect::<Result<Vec<_>, _>>()?;
     Plan::validate(actions).map(Intent::Desktop)
+}
+
+#[derive(PartialEq)]
+enum Tools {
+    Desktop,
+    Ui,
+    Mouse,
 }
 
 pub struct Engine {
@@ -92,7 +112,8 @@ pub struct Engine {
     mirage: Option<Vec<u8>>,
     tools: CString,
     ui_tools: CString,
-    ui_mode: bool,
+    mouse_tools: CString,
+    active_tools: Tools,
 }
 
 impl Engine {
@@ -133,7 +154,9 @@ impl Engine {
                 mirage: None,
                 tools,
                 ui_tools: CString::new(include_str!("ui-tools.json")).expect("static UI tools"),
-                ui_mode: false,
+                mouse_tools: CString::new(include_str!("mouse-tools.json"))
+                    .expect("static pointer tools"),
+                active_tools: Tools::Desktop,
             })
         }
     }
@@ -223,6 +246,15 @@ impl Engine {
         };
         let expanded = reference.as_ref().map(|r| r.prompt());
         let prompt = expanded.as_deref().unwrap_or(prompt);
+        let lower = prompt.to_ascii_lowercase();
+        let words = lower.trim().trim_start_matches("please ");
+        let tools = if ui {
+            Tools::Ui
+        } else if words.starts_with("scroll ") {
+            Tools::Mouse
+        } else {
+            Tools::Desktop
+        };
         let prompt = CString::new(prompt).map_err(|_| "Invalid prompt")?;
         let mut buffer = vec![0u8; 65536];
         // SAFETY: The engine owns the loaded library and initialization data.
@@ -244,18 +276,22 @@ impl Engine {
                 .library
                 .get::<Complete>(b"cactus_complete")
                 .map_err(|e| e.to_string())?;
-            if ui != self.ui_mode {
+            if tools != self.active_tools {
                 type Init =
                     unsafe extern "C" fn(*const c_char, *const c_char, *const c_char) -> c_int;
                 let init = self
                     .library
                     .get::<Init>(b"cactus_init")
                     .map_err(|e| e.to_string())?;
-                let tools = if ui { &self.ui_tools } else { &self.tools };
-                if init(c"".as_ptr(), tools.as_ptr(), null()) < 0 {
+                let schema = match tools {
+                    Tools::Desktop => &self.tools,
+                    Tools::Ui => &self.ui_tools,
+                    Tools::Mouse => &self.mouse_tools,
+                };
+                if init(c"".as_ptr(), schema.as_ptr(), null()) < 0 {
                     return Err("Cannot switch Needle tools.".into());
                 }
-                self.ui_mode = ui;
+                self.active_tools = tools;
             }
             reset();
             if complete(

@@ -322,3 +322,19 @@ Open **Memory** in the menu panel to view session targets, reset context,
 or add, change and delete preferences. Use the refresh button to pick up CLI
 changes while that tab is open. The app reads saved values again on each
 request. Changing tabs discards any pending preview.
+
+## Mouse control on macOS
+
+From the target app, open Sezi and preview **Scroll down** or **Scroll up**.
+Run actions restores the original application. Sezi checks Accessibility
+permission, the foreground PID and the window under the event before posting
+a Core Graphics scroll near the center. The terminal gives you three seconds
+after confirmation to switch to the target window.
+
+For precise gestures in interactive mode, use `/mouse move 400 300`,
+`/mouse hover 400 300`, `/mouse click 400 300`, `/mouse right_click 400 300`,
+`/mouse double_click 400 300` or `/mouse drag 100 200 300 400`.
+Coordinates are global macOS screen points. Drag endpoints must be inside
+the same focused window. Review coordinates carefully before `/run`.
+Hold Escape to interrupt scrolling or dragging. Stopping a drag releases
+the button at its current position. Pointer actions run one at a time.
