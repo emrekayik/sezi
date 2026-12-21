@@ -223,30 +223,40 @@ pub struct Context {
     app: Option<String>,
     volume: Option<u8>,
     #[serde(skip)]
-    updated: Option<Instant>,
+    app_updated: Option<Instant>,
+    #[serde(skip)]
+    volume_updated: Option<Instant>,
 }
 
 impl Context {
     pub fn completed(&mut self, actions: &[Action]) {
-        *self = Self::default();
+        self.current();
+        let now = Instant::now();
         for action in actions {
             match action {
                 Action::OpenApplication { name } | Action::QuitApplication { name } => {
-                    self.app = Some(name.clone())
+                    self.app = Some(name.clone());
+                    self.app_updated = Some(now);
                 }
-                Action::SetVolume { percent } => self.volume = Some(*percent),
+                Action::SetVolume { percent } => {
+                    self.volume = Some(*percent);
+                    self.volume_updated = Some(now);
+                }
                 _ => {}
             }
         }
-        self.updated = Some(Instant::now());
     }
 
     pub fn current(&mut self) -> &Self {
-        if self
-            .updated
-            .is_some_and(|at| at.elapsed() >= Duration::from_secs(600))
-        {
-            *self = Self::default();
+        let expired =
+            |last: Option<Instant>| last.is_some_and(|at| at.elapsed() >= Duration::from_secs(600));
+        if expired(self.app_updated) {
+            self.app = None;
+            self.app_updated = None;
+        }
+        if expired(self.volume_updated) {
+            self.volume = None;
+            self.volume_updated = None;
         }
         self
     }
@@ -386,6 +396,35 @@ mod tests {
     }
 
     #[test]
+    fn independent_context_expiry_across_separate_commands() {
+        let mut context = Context::default();
+        context.completed(&[Action::OpenApplication {
+            name: "Safari".into(),
+        }]);
+        context.completed(&[Action::SetVolume { percent: 40 }]);
+        assert_eq!(
+            context.resolve("Close it").unwrap().unwrap().prompt(),
+            "Close Safari"
+        );
+        context.app_updated = Some(Instant::now() - Duration::from_secs(601));
+        context.completed(&[Action::ListApplications {}]);
+        assert!(context.resolve("Close it").is_err());
+        assert_eq!(
+            context
+                .resolve("Turn it down by 10%")
+                .unwrap()
+                .unwrap()
+                .prompt(),
+            "Set the volume to 30 percent"
+        );
+        context.volume_updated = Some(Instant::now() - Duration::from_secs(601));
+        context.completed(&[Action::OpenApplication {
+            name: "Finder".into(),
+        }]);
+        assert!(context.resolve("Turn it down by 10%").is_err());
+    }
+
+    #[test]
     fn context_tracks_only_successful_app_and_volume_targets() {
         let mut context = Context::default();
         assert!(context.resolve("Close it").is_err());
@@ -409,7 +448,8 @@ mod tests {
         );
         assert!(context.resolve("Turn it down by 80%").is_err());
         assert!(context.resolve("Type close it").unwrap().is_none());
-        context.updated = Some(Instant::now() - Duration::from_secs(601));
+        context.app_updated = Some(Instant::now() - Duration::from_secs(601));
+        context.volume_updated = context.app_updated;
         assert!(context.resolve("Open it again").is_err());
         context.completed(&[Action::TypeText {
             text: "private".into(),
