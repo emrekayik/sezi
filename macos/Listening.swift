@@ -80,7 +80,7 @@ final class Listener: ObservableObject {
     private func consume(_ bytes: Data) {
         guard let session else { stop(); return }
         hasInput = true
-        if mode == .wake && (session.panel.isVisible || session.busy || session.ready) {
+        if mode == .wake && (session.panel.isVisible || session.busy || session.ready || session.speaker.isSpeaking) {
             pcm.removeAll()
             return
         }

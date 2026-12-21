@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import AVFoundation
 
 public typealias Stop = @convention(c) () -> Void
 public typealias Reply = @convention(c) (UnsafePointer<CChar>) -> Void
@@ -14,6 +15,15 @@ final class Session: ObservableObject {
     let submit: Submit
     let activity = Activity()
     let listener = Listener()
+    let speaker = AVSpeechSynthesizer()
+    var spokenFeedback = UserDefaults.standard.bool(forKey: "sezi.speak")
+    func announce(_ text: String) {
+        guard spokenFeedback else { return }
+        speaker.stopSpeaking(at: .immediate)
+        let phrase = AVSpeechUtterance(string: text)
+        phrase.voice = AVSpeechSynthesisVoice(language: "en-US")
+        speaker.speak(phrase)
+    }
     private var pointer = false
     var armEscape: () -> Bool = { false }
     var disarmEscape: () -> Void = {}
@@ -152,6 +162,7 @@ final class Session: ObservableObject {
         let executing = kind == "execute"
         let verifying = kind == "verify"
         if kind == "preview" {
+            speaker.stopSpeaking(at: .immediate)
             voicePreview = voice
             request["voice"] = voice
             request["mirage"] = mirage
@@ -195,6 +206,8 @@ final class Session: ObservableObject {
                     return
                 }
                 self.finish(result)
+                // Never read the clipboard, field values or arbitrary screen text aloud.
+                self.announce(self.error ? "Please check the panel." : self.ready ? "Ready for review." : "Done.")
                 if !self.ready { self.voicePreview = false }
                 self.resize()
                 if hide && (!executing || self.error || !self.message.isEmpty) {
@@ -310,6 +323,9 @@ final class Delegate: NSObject, NSApplicationDelegate {
         open.target = self
         let permissions = menu.addItem(withTitle: "Permissions…", action: #selector(showPermissions), keyEquivalent: "")
         permissions.target = self
+        let speech = menu.addItem(withTitle: "Spoken feedback", action: #selector(toggleSpeech(_:)), keyEquivalent: "")
+        speech.state = session.spokenFeedback ? .on : .off
+        speech.target = self
         let wake = menu.addItem(withTitle: "Listen for Hey Sezi", action: #selector(toggleWake), keyEquivalent: "")
         wake.target = self
         session.listener.changed = { [weak self] mode in
@@ -450,6 +466,13 @@ final class Delegate: NSObject, NSApplicationDelegate {
         NSApp.terminate(nil)
     }
 
+    @objc func toggleSpeech(_ sender: NSMenuItem) {
+        session.spokenFeedback.toggle()
+        UserDefaults.standard.set(session.spokenFeedback, forKey: "sezi.speak")
+        sender.state = session.spokenFeedback ? .on : .off
+        session.speaker.stopSpeaking(at: .immediate)
+        session.announce("Spoken feedback on.")
+    }
     @objc func toggleWake() {
         if session.listener.mode != nil { session.listener.stop() }
         else { session.listener.start(.wake) }
