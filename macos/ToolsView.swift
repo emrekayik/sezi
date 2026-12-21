@@ -18,6 +18,12 @@ struct ToolsView: View {
                     Button("Cancel") { editing = false }
                     Button("Save", action: save).buttonStyle(ActionStyle())
                 } else {
+                    if let example = ToolPreset.example {
+                        Button("Load example") {
+                            edit(nil)
+                            draft = example
+                        }.help("Try the bundled word counter. Requires Python 3.")
+                    }
                     Button("Add tool…") { edit(nil) }.buttonStyle(ActionStyle())
                 }
             }

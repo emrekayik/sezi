@@ -35,7 +35,7 @@ plutil -insert SeziRevision -string "$revision" "$contents/Info.plist"
 cp target/release/sezi "$contents/MacOS/Sezi"
 cp -L .cactus/engine "$contents/Frameworks/libcactus.dylib"
 cp -L .cactus/needle3.cact "$contents/Resources/"
-cp macos/Icon/Sezi.icns macos/models.json "$contents/Resources/"
+cp macos/Icon/Sezi.icns macos/models.json examples/word_count.py "$contents/Resources/"
 for model in whistle mirage; do
     if [ "${SEZI_BUNDLE_OPTIONAL:-1}" = 1 ] && test -f ".cactus/$model.cact"; then
         cp -L ".cactus/$model.cact" "$contents/Resources/"

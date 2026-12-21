@@ -657,6 +657,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
         showSettings()
         guard session.mode == "settings", session.shortcutChoice == shortcut.selected,
               session.models.models.map(\.name) == ["Whistle", "Mirage"],
+              ToolPreset.example?.payload != nil,
               Bundle.main.url(forResource: "Sezi", withExtension: "icns") != nil else {
             print("Settings, icon or model catalog failed.")
             exit(1)

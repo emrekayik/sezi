@@ -8,6 +8,14 @@ struct ToolPreset: Codable, Identifiable, Equatable {
     var input = "{}"
     var id: String { alias }
 
+    static var example: Self? {
+        guard let path = Bundle.main.path(forResource: "word_count", ofType: "py"),
+              let args = try? JSONEncoder().encode(["-I", path]) else { return nil }
+        return ToolPreset(alias: "words", executable: "/usr/bin/python3",
+                          arguments: String(decoding: args, as: UTF8.self), tool: "word_count",
+                          input: #"{"text":"Hello from Sezi"}"#)
+    }
+
     var issue: String? {
         guard alias.range(of: "^[a-zA-Z0-9-]{1,48}$", options: .regularExpression) != nil else {
             return "Use an alias of 1–48 letters, digits or hyphens."
