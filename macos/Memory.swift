@@ -12,14 +12,18 @@ struct MemoryView: View {
                 Text("Preferences").tag("preferences")
                 Text("Routines").tag("routines")
                 Text("Notes").tag("notes")
+                Text("Search").tag("search")
                 Text("History").tag("history")
             }.labelsHidden().pickerStyle(.segmented)
                 .onChange(of: session.category) { _, _ in
-                    session.alias = ""
-                    session.preference = ""
+                    session.alias = session.selectedEntry?.name ?? ""
+                    session.preference = session.selectedEntry?.value ?? ""
+                    session.selectedEntry = nil
                     session.error = false
                 }
-            if session.category == "history" {
+            if session.category == "search" {
+                MemoryResults(session: session)
+            } else if session.category == "history" {
                 HStack {
                     Toggle("Remember completed actions", isOn: $session.keepHistory)
                     Spacer()

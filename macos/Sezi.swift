@@ -43,6 +43,7 @@ final class Session: ObservableObject {
     }
     var testing = false
     private var actionNames = ""
+    var selectedEntry: MemorySearch.Item?
     @Published var category = "preferences"
     @Published var library: [String: [String:String]] = [:]
     var entries: [String:String] { library[category] ?? [:] }
