@@ -1,0 +1,33 @@
+name: macOS checks
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: macos-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check Rust sources
+        run: |
+          cargo fmt --check
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo test --locked
+      - name: Compile the menu app and test Swift components
+        run: |
+          swiftc -swift-version 5 -target arm64-apple-macos14.0 -F "$(./macos/sparkle.sh)" -typecheck macos/*.swift
+          ./tests/macos.sh
+      - name: Validate distribution scripts
+        run: |
+          plutil -lint macos/Info.plist
+          sh -n macos/build.sh
+          sh -n macos/sparkle.sh
+          for script in macos/package.sh macos/verify-assets.sh macos/draft-release.sh; do bash -n "$script"; done
