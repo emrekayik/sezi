@@ -116,6 +116,11 @@ final class WorkflowTest: NSObject {
             exit(1)
         }
         session.request("execute")
+        guard let approval = session.confirmation, approval.id == session.review?.id, !session.busy else {
+            print("Expected an extra confirmation for synthetic clicks.")
+            exit(1)
+        }
+        session.request("execute", approval: approval.id)
         poll(200, executing: true)
     }
 }

@@ -31,6 +31,12 @@ final class Listener: ObservableObject {
 
     func start(_ kind: Mode) {
         guard let session, !session.busy, !session.ready, mode == nil else { return }
+        if kind == .hold && session.blockedOrigin {
+            session.error = true
+            session.message = "Commands from this app are blocked in Settings → Privacy."
+            session.resize()
+            return
+        }
         guard AVCaptureDevice.authorizationStatus(for: .audio) == .authorized else {
             session.open(mode: "permissions")
             return

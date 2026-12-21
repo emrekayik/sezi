@@ -13,8 +13,10 @@ struct SettingsView: View {
             Picker("Settings", selection: $section) {
                 Text("General").tag("General")
                 Text("Models").tag("Models")
+                Text("Privacy").tag("Privacy")
             }.labelsHidden().pickerStyle(.segmented)
             if section == "Models" { ModelsView(store: session.models) }
+            else if section == "Privacy" { PrivacySettings(session: session) }
             else { ScrollView { general } }
         }
     }

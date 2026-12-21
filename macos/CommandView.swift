@@ -61,6 +61,16 @@ struct CommandView: View {
                                    startPoint: .topLeading, endPoint: .center))
         .background(Color(nsColor: .windowBackgroundColor))
         .tint(.iris)
+        .alert("Run sensitive actions?", isPresented: Binding(
+            get: { session.confirmation != nil },
+            set: { if !$0 { session.confirmation = nil } }
+        ), presenting: session.confirmation) { review in
+            Button("Cancel", role: .cancel) {}
+            Button("Run once", role: .destructive) { session.request("execute", approval: review.id) }
+        } message: { review in
+            Text(review.risks.map { "• " + $0 }.joined(separator: "\n") +
+                 "\n\nCheck the reviewed steps and target before continuing.")
+        }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { note in
             if note.object as? NSWindow === session.panel { editing = !locked && session.mode == "command" }
         }

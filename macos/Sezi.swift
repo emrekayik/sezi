@@ -30,6 +30,15 @@ final class Session: ObservableObject {
         phrase.voice = AVSpeechSynthesisVoice(language: "en-US")
         speaker.speak(phrase)
     }
+    @Published var blockedApps = UserDefaults.standard.dictionary(forKey: "sezi.blockedApps") as? [String: String] ?? [:] {
+        didSet { UserDefaults.standard.set(blockedApps, forKey: "sezi.blockedApps") }
+    }
+    @Published var confirmation: Review?
+    private(set) var review: Review?
+    var blockedOrigin: Bool {
+        guard let id = target?.bundleIdentifier else { return false }
+        return blockedApps[id] != nil
+    }
     private var pointer = false
     var armEscape: () -> Bool = { false }
     var disarmEscape: () -> Void = {}
@@ -101,6 +110,8 @@ final class Session: ObservableObject {
 
     func clear() {
         generation += 1
+        confirmation = nil
+        review = nil
         ready = false
         voicePreview = false
         message = ""
@@ -168,7 +179,7 @@ final class Session: ObservableObject {
         }
     }
 
-    func request(_ kind: String, voice: Bool = false) {
+    func request(_ kind: String, voice: Bool = false, approval: UUID? = nil) {
         guard !busy, kind != "execute" || ready else { return }
         guard let target, !target.isTerminated else {
             ready = false
@@ -176,6 +187,29 @@ final class Session: ObservableObject {
             message = "Reopen Sezi from the app you want to control."
             resize()
             return
+        }
+        if blockedOrigin {
+            clear()
+            error = true
+            message = "Commands from this app are blocked in Settings → Privacy."
+            resize()
+            return
+        }
+        if kind == "execute" {
+            guard let review else { clear(); return }
+            switch review.decision(approval: approval) {
+            case .expired:
+                clear()
+                error = true
+                message = "This preview expired. Review the request again."
+                resize()
+                return
+            case .confirm:
+                confirmation = review
+                return
+            case .allow:
+                confirmation = nil
+            }
         }
         var request: [String: Any] = ["command": kind, "pid": target.processIdentifier]
         let executing = kind == "execute"
@@ -300,6 +334,7 @@ final class Session: ObservableObject {
                 }
                 message += "\nPress Escape to stop."
             }
+            review = Review(preview: preview)
             ready = true
         } else if let result = obj?["result"] as? String {
             message = result
