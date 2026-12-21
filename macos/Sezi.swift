@@ -254,6 +254,9 @@ final class Session: ObservableObject {
         }
         var request: [String: Any] = ["command": kind, "pid": target.processIdentifier]
         let executing = kind == "execute"
+        if executing, let approval, approval == review?.id {
+            request["external_approved"] = true
+        }
         let verifying = kind == "verify"
         if kind == "preview" {
             review = nil
@@ -332,10 +335,11 @@ final class Session: ObservableObject {
                 actionNames = calls.compactMap { $0["name"] as? String }
                     .map { $0.replacingOccurrences(of: "_", with: " ").capitalized }.joined(separator: " → ")
                 message = calls.enumerated().map { index, call in
-                    let name = (call["name"] as? String ?? "").replacingOccurrences(of: "_", with: " ").capitalized
+                    let rawName = call["name"] as? String ?? ""
+                    let name = rawName.replacingOccurrences(of: "_", with: " ").capitalized
                     let args = call["arguments"] as? [String: Any] ?? [:]
-                    if name == "Mcp Call" || name == "Mcp Inspect" {
-                        let label = name == "Mcp Call" ? "Call MCP tool" : "Inspect MCP server"
+                    if rawName == "mcp_call" || rawName == "mcp_inspect" {
+                        let label = rawName == "mcp_call" ? "Call MCP tool" : "Inspect MCP server"
                         let data = try? JSONSerialization.data(withJSONObject: args, options: [.sortedKeys, .prettyPrinted, .withoutEscapingSlashes])
                         return "\(index + 1). " + label + "\n" + String(decoding: data ?? Data(), as: UTF8.self)
                     }

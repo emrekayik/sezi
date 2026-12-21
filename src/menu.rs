@@ -35,6 +35,8 @@ enum Request {
     },
     Execute {
         pid: i32,
+        #[serde(default)]
+        external_approved: bool,
     },
     Memory,
     Save {
@@ -128,10 +130,16 @@ impl Session {
                 self.pending = Some(Review::Ready(pid, plan));
                 Ok(preview)
             }
-            Request::Execute { pid } => {
+            Request::Execute {
+                pid,
+                external_approved,
+            } => {
                 if let Some(Review::Workflow(target, flow)) = previous {
                     if pid != target {
                         return Err("Target application changed.".into());
+                    }
+                    if flow.uses_server() && !external_approved {
+                        return Err("Confirm the local MCP server launch first.".into());
                     }
                     return Ok(json!({"result":flow.run(&mut self.engine,pid)?}));
                 }
@@ -302,4 +310,49 @@ pub fn run(contents: &Path) -> Result<(), String> {
         start(submit, ax::pointer::stop, agent::progress);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    #[ignore = "requires Needle and Python 3"]
+    fn mcp_approval_is_required_and_consumed_once() {
+        let _exclusive = crate::needle::MODEL_TEST.lock().unwrap();
+        let mut session = Session {
+            engine: Engine::load().unwrap(),
+            pending: None,
+        };
+        let preview = || Request::Preview {
+            pid: 123,
+            voice: false,
+            mirage: false,
+            text: "Use tool words then wait 1 second".into(),
+            tools: vec![mcp::sample()],
+        };
+        let execute = |external_approved| Request::Execute {
+            pid: 123,
+            external_approved,
+        };
+        let review = session.handle(preview()).unwrap();
+        assert_eq!(review["preview"]["tool_calls"][0]["name"], "mcp_call");
+        assert!(
+            session
+                .handle(execute(false))
+                .unwrap_err()
+                .contains("Confirm")
+        );
+        assert!(session.handle(execute(true)).is_err());
+        session.handle(preview()).unwrap();
+        session.handle(Request::Cancel).unwrap();
+        assert!(session.handle(execute(true)).is_err());
+        session.handle(preview()).unwrap();
+        let result = session.handle(execute(true)).unwrap();
+        assert_eq!(
+            result["result"],
+            "MCP result · words\nWords: 4\nCompleted 2 steps."
+        );
+        assert!(session.handle(execute(true)).is_err());
+    }
 }

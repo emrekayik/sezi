@@ -99,6 +99,7 @@ fn extension(part: &str, tools: &[mcp::Preset]) -> Result<Option<ActionStep>, St
                 list,
             }))
         }
+        ["wait", ..] => Err("Use Wait N seconds, where N is from 1 to 15.".into()),
         ["use" | "inspect", "tool", ..] => Err("Use one saved tool alias.".into()),
         _ => Ok(None),
     }
@@ -218,6 +219,12 @@ impl Step {
 }
 
 impl Workflow {
+    pub fn uses_server(&self) -> bool {
+        self.steps
+            .iter()
+            .any(|step| matches!(step, ActionStep::External { .. }))
+    }
+
     pub fn preview(&self) -> Value {
         let calls = self
             .steps
@@ -315,7 +322,11 @@ impl Workflow {
                 pause(250)?;
             }
         }
-        output.push(format!("Completed {total} steps."));
+        output.push(if total == 1 {
+            "Completed 1 step.".into()
+        } else {
+            format!("Completed {total} steps.")
+        });
         Ok(output.join("\n"))
     }
 }
