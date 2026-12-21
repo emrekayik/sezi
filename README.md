@@ -94,6 +94,30 @@ macOS may ask you to grant permissions again after an ad hoc update. For signed 
 
 </details>
 
+### First launch and settings
+
+Sezi walks you through local models and macOS permissions on first launch. Choose **Try a command** to fill in a sample request. You can preview it without granting access. **Skip setup** opens the command panel directly.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/welcome-dark.png">
+    <img src="docs/screenshots/welcome-light.png" width="584" alt="Welcome guide explaining how to open Sezi, choose permissions and review actions">
+  </picture>
+</p>
+
+Open **Settings → General** to change the shortcut, launch Sezi at login, enable spoken feedback, manage history recording, or reopen the welcome guide. If macOS asks for approval, follow the link to Login Items.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/settings-dark.png">
+    <img src="docs/screenshots/settings-light.png" width="584" alt="General settings for the keyboard shortcut, login, spoken feedback and history">
+  </picture>
+</p>
+
+**Settings → Models** lists the built-in models. Needle 3 always ships with the app. If Whistle or Mirage is missing, choose **Download** to fetch it from Cactus on Hugging Face. Voice input also requires FFmpeg. Sezi verifies each download against the size and SHA-256 digest in the [model catalog](macos/models.json) before storing it in `~/Library/Application Support/Sezi/Models/`. You can remove downloaded models here. Quit Sezi to release any copy already loaded in memory.
+
+By default, the build includes any optional models present in `.cactus/`. Run `SEZI_BUNDLE_OPTIONAL=0 ./macos/build.sh` to build a smaller app with on-demand downloads. CLI commands still use the local setup script.
+
 ### Run a command
 
 1. Bring the target window to the front. Press **Control–Option–Space** or choose **Open Sezi…** from the waveform menu.
@@ -364,6 +388,13 @@ After installing the models, include the integration tests. The [voice test](tes
 ```sh
 cargo test --locked -- --include-ignored
 ./tests/voice.sh
+```
+
+To check optional model installation and rejection of damaged files, run the following after setting up both optional models. Add `--network` to the last command to test the pinned downloads instead of the local files.
+
+```sh
+swiftc macos/Models.swift tests/ModelTest.swift -o target/model-test-check
+target/model-test-check
 ```
 
 ### Test the app bundle
