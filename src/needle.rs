@@ -214,6 +214,13 @@ impl Engine {
         if prompt.trim().is_empty() || prompt.len() > 4096 {
             return Err("Enter an English prompt of 1 to 4096 bytes.".into());
         }
+        let reference = if ui {
+            None
+        } else {
+            crate::memory::resolve(prompt)?
+        };
+        let expanded = reference.as_ref().map(|r| r.prompt());
+        let prompt = expanded.as_deref().unwrap_or(prompt);
         let prompt = CString::new(prompt).map_err(|_| "Invalid prompt")?;
         let mut buffer = vec![0u8; 65536];
         // SAFETY: The engine owns the loaded library and initialization data.
@@ -268,6 +275,14 @@ impl Engine {
         )?;
         if ui && !matches!(intent, Intent::Control(_)) {
             return Err("Expected an interface action.".into());
+        }
+        if let Some(expected) = reference
+            && !matches!(&intent,Intent::Desktop(plan) if expected.matches(plan.actions()))
+        {
+            return Err(
+                "Needle returned a different action for the saved preference. Please rephrase."
+                    .into(),
+            );
         }
         Ok(intent)
     }

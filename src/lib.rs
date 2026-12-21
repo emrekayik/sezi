@@ -103,6 +103,10 @@ struct Input {
 }
 
 impl Plan {
+    pub fn actions(&self) -> &[Action] {
+        &self.tool_calls
+    }
+
     pub fn from_json(raw: &str) -> Result<Self, String> {
         let input: Input = serde_json::from_str(raw).map_err(|e| format!("Invalid plan: {e}"))?;
         Self::validate(input.tool_calls)

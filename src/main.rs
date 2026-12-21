@@ -1,6 +1,7 @@
 mod audio;
 #[cfg(target_os = "macos")]
 mod ax;
+mod memory;
 #[cfg(target_os = "macos")]
 mod menu;
 mod needle;
@@ -31,6 +32,7 @@ const HELP: &str = r#"Sezi • Local desktop assistant
   sezi --audio command.wav
   sezi --interactive | -i
   sezi --ax-status | --ax [PID] | --menus [PID]
+  sezi --memory | --remember NAME VALUE | --forget NAME | --forget-all
   sezi --apps
   sezi [--execute] --json < plan.json
 
@@ -55,6 +57,18 @@ fn run() -> Result<(), String> {
     }
     let execute = args.next_if(|s| s == "--execute").is_some();
     let input = args.next().ok_or("Missing command.")?;
+    if !execute
+        && matches!(
+            input.as_str(),
+            "--memory" | "--remember" | "--forget" | "--forget-all"
+        )
+    {
+        let values = args.collect::<Vec<_>>();
+        return show(&memory::Store::local()?.command(
+            &input[2..],
+            &values.iter().map(String::as_str).collect::<Vec<_>>(),
+        )?);
+    }
     if matches!(input.as_str(), "--interactive" | "-i") && !execute && args.peek().is_none() {
         return interactive();
     }
@@ -253,7 +267,7 @@ impl Pending {
 }
 
 fn interactive() -> Result<(), String> {
-    const GUIDE: &str = "Enter an English request or /voice [seconds] to record. /screen analyzes the main display. /region lets you select an area. /image FILE analyzes a file. /visual REQUEST verifies the target with Mirage. /ui REQUEST targets a named control. /ax [PID] or /menus [PID] lists controls. /press ID, /focus ID or /set ID text previews an action. /run reviews and executes the last preview. /cancel discards it. /apps lists installed apps. /quit exits.";
+    const GUIDE: &str = "Enter an English request or /voice [seconds] to record. /screen analyzes the main display. /region lets you select an area. /image FILE analyzes a file. /visual REQUEST verifies the target with Mirage. /ui REQUEST targets a named control. /ax [PID] or /menus [PID] lists controls. /press ID, /focus ID or /set ID text previews an action. /memory lists saved preferences. /remember NAME VALUE saves one. /forget NAME deletes it. /run reviews and executes the last preview. /cancel discards it. /apps lists installed apps. /quit exits.";
     let mut engine = needle::Engine::load()?;
     let mut pending: Option<Pending> = None;
     let mut snapshot: Option<Tree> = None;
@@ -263,6 +277,19 @@ fn interactive() -> Result<(), String> {
             "" => continue,
             "/help" => eprintln!("{GUIDE}"),
             "/exit" | "/quit" => break,
+            _ if matches!(
+                line.split_whitespace().next(),
+                Some("/memory" | "/remember" | "/forget" | "/forget-all")
+            ) =>
+            {
+                pending = None;
+                let parts = line[1..].split_whitespace().collect::<Vec<_>>();
+                match memory::Store::local().and_then(|store| store.command(parts[0], &parts[1..]))
+                {
+                    Ok(entries) => show(&entries)?,
+                    Err(error) => eprintln!("Sezi: {error}"),
+                }
+            }
             "/apps" => {
                 for path in sezi::Apps::discover().paths() {
                     eprintln!("{:?}", path);

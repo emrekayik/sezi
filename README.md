@@ -274,3 +274,29 @@ For a preview outside interactive mode, run
 Ordinary clicks and `/ui` do not capture the screen. Use them for controls
 whose labels are not visible inside their bounds, such as an empty text field
 with a separate label.
+
+## Local preferences
+
+Sezi stores only the app aliases and preferred volume you explicitly save.
+The CLI and menu app share a local SQLite file at
+`~/Library/Application Support/Sezi/memory.sqlite3`. It is unencrypted
+and created with owner-only permissions. Do not store secrets here.
+Use a single alias of up to 32 English letters, digits or hyphens.
+The reserved name `volume` accepts a whole number from 0 to 100.
+
+```sh
+cargo run -- --remember browser Safari
+cargo run -- --remember volume 40
+cargo run -- --memory
+cargo run -- "Open my browser"
+cargo run -- "Restore my volume"
+cargo run -- --forget browser
+```
+
+Interactive equivalents are `/remember editor Visual Studio Code`, `/memory`,
+`/forget editor` and `/forget-all`. Use `--forget-all` outside interactive mode
+to delete all preferences. Saving the same name updates it. Commands like
+“Close my editor” resolve the preference before Needle inference. Sezi rejects
+a different target or extra actions and still requires review for execution.
+No command history, audio, screenshots, OCR, clipboard or field contents
+are written to the memory database.
