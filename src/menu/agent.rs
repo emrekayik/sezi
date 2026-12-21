@@ -198,7 +198,8 @@ impl Workflow {
                         engine.context.completed(plan.actions());
                     }
                     Intent::Control(control) => {
-                        let window = ax::ControlWindow::current(pid)?;
+                        let window =
+                            current.observe(Phase::Observe, || ax::ControlWindow::current(pid))?;
                         let mut action =
                             current.observe(Phase::Observe, || window.observe(&control))?;
                         if self.mirage {

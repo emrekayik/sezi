@@ -104,12 +104,13 @@ pub struct ControlWindow {
 }
 
 impl ControlWindow {
-    pub fn current(pid: i32) -> Result<Self, String> {
+    pub fn current(pid: i32) -> Result<Observation<Self>, String> {
         require_focus(pid)?;
-        let root = application(Some(pid))?
-            .child("AXFocusedWindow")
-            .ok_or("No focused window.")?;
-        Ok(Self { pid, root })
+        // A newly activated app can take a moment to create its first window.
+        let Some(root) = application(Some(pid))?.child("AXFocusedWindow") else {
+            return Ok(Observation::Waiting("No focused window appeared."));
+        };
+        Ok(Observation::Ready(Self { pid, root }))
     }
 
     pub fn observe(&self, control: &Control) -> Result<Observation<Interaction>, String> {
