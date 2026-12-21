@@ -28,7 +28,8 @@ struct CommandView: View {
     private let modes = [
         ("command", "Command", "command"),
         ("memory", "Memory", "tray.full"),
-        ("permissions", "Permissions", "lock.shield")
+        ("permissions", "Permissions", "lock.shield"),
+        ("settings", "Settings", "gearshape")
     ]
 
     var body: some View {
@@ -36,7 +37,9 @@ struct CommandView: View {
             header
             tabs
             Divider()
-            if session.mode == "permissions" {
+            if session.mode == "settings" {
+                SettingsView(session: session).padding(20)
+            } else if session.mode == "permissions" {
                 PermissionsView().padding(20)
             } else if session.mode == "memory" {
                 MemoryView(session: session).padding(20)
@@ -57,7 +60,7 @@ struct CommandView: View {
         .background(Color(nsColor: .windowBackgroundColor))
         .tint(.iris)
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { note in
-            if note.object as? NSWindow === session.panel { editing = !locked && session.mode != "memory" && session.mode != "permissions" }
+            if note.object as? NSWindow === session.panel { editing = !locked && session.mode == "command" }
         }
         .onChange(of: session.mode) { _, mode in
             session.clear()
@@ -65,7 +68,7 @@ struct CommandView: View {
                 session.alias = ""
                 session.preference = ""
                 session.memory()
-            } else { editing = mode != "permissions" }
+            } else { editing = mode == "command" }
         }
     }
 

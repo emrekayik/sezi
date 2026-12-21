@@ -17,7 +17,11 @@ final class Session: ObservableObject {
     let usage = UsageMonitor()
     let listener = Listener()
     let speaker = AVSpeechSynthesizer()
-    var spokenFeedback = UserDefaults.standard.bool(forKey: "sezi.speak")
+    @Published var shortcutChoice = HotKey.Choice.off
+    @Published var shortcutError = ""
+    var selectShortcut: (HotKey.Choice) -> Void = { _ in }
+    var changeSpeech: () -> Void = {}
+    @Published var spokenFeedback = UserDefaults.standard.bool(forKey: "sezi.speak")
     func announce(_ text: String) {
         guard spokenFeedback else { return }
         speaker.stopSpeaking(at: .immediate)
@@ -70,6 +74,7 @@ final class Session: ObservableObject {
     }
 
     var panelHeight: CGFloat {
+        if mode == "settings" { return 476 }
         if mode == "permissions" { return 491 }
         if mode == "memory" { return 494 }
         if busy { return 291 }
@@ -352,11 +357,17 @@ final class Delegate: NSObject, NSApplicationDelegate {
         }.tolerance = 0.5
         let open = menu.addItem(withTitle:"Open Sezi…", action:#selector(showPanel), keyEquivalent:"")
         open.target = self
+        let settings = menu.addItem(withTitle: "Settings…", action: #selector(showSettings), keyEquivalent: ",")
+        settings.target = self
         let permissions = menu.addItem(withTitle: "Permissions…", action: #selector(showPermissions), keyEquivalent: "")
         permissions.target = self
         let speech = menu.addItem(withTitle: "Spoken feedback", action: #selector(toggleSpeech(_:)), keyEquivalent: "")
         speech.state = session.spokenFeedback ? .on : .off
         speech.target = self
+        session.changeSpeech = { [weak self, weak speech] in
+            if let speech { self?.toggleSpeech(speech) }
+        }
+        session.selectShortcut = { [weak self] in self?.configure($0, save: true) }
         let wake = menu.addItem(withTitle: "Listen for Hey Sezi", action: #selector(toggleWake), keyEquivalent: "")
         wake.target = self
         session.listener.changed = { [weak self] mode in
@@ -419,6 +430,8 @@ final class Delegate: NSObject, NSApplicationDelegate {
     private func configure(_ choice: HotKey.Choice, save: Bool) {
         let success = shortcut.select(choice)
         if save && success { UserDefaults.standard.set(choice.rawValue, forKey: preference) }
+        session.shortcutChoice = shortcut.selected
+        session.shortcutError = success ? "" : choice.label + " is unavailable. Choose another shortcut."
         shortcutItem.title = success ? "Shortcut  " + choice.label : choice.label + " unavailable — choose another"
         for option in choices.items {
             option.state = option.tag == shortcut.selected.rawValue ? .on : .off
@@ -514,6 +527,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
         if session.listener.mode != nil { session.listener.stop() }
         else { session.listener.start(.wake) }
     }
+    @objc func showSettings() { session.open(mode: "settings") }
     @objc func showPermissions() { session.open(mode: "permissions") }
     @objc func showPanel() { session.open() }
 }
