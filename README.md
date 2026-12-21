@@ -176,3 +176,23 @@ budget between elements. Check `truncated` for incomplete results.
 Each entry includes its parent ID, role, label and available state. Sezi skips
 secure text fields and never requests field values. Window titles and labels
 may still contain private information.
+
+### Interact with a control
+
+Start `cargo run -- -i`. Use `/ax PID` for a window or `/menus PID` for
+its menu bar. Omit the PID for the frontmost app. Find a PID in Activity
+Monitor or with `pgrep -x Finder`. Choose an ID from the latest inspection.
+
+| Example | Preview |
+| --- | --- |
+| `/press 12` | Perform the control's native AXPress action |
+| `/focus 7` | Set keyboard focus on a focusable control |
+| `/set 7 Hello world` | Replace the entire contents of a writable text control |
+
+Use the actual ID shown in your session. Review the target and text, then
+enter `/run` and type `yes` to apply the operation once. Use `/cancel` to
+discard the preview. Inspect again after execution. These actions require
+live Accessibility references and cannot be replayed from JSON or OCR.
+Sezi checks the app, window or menu, control identity, label, state and
+supported operation before executing. Avoid entering secrets because previews
+show replacement text in the terminal.

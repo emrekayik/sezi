@@ -146,6 +146,8 @@ struct Node {
     parent: Option<usize>,
     #[serde(flatten)]
     info: Info,
+    #[serde(skip)]
+    handle: Element,
 }
 
 #[derive(Serialize)]
@@ -204,10 +206,242 @@ pub fn inspect(target: Option<&str>, menus: bool) -> Result<Snapshot, String> {
                 .take(remaining)
                 .map(|child| (child, Some(id))),
         );
-        snapshot.elements.push(Node { id, parent, info });
+        snapshot.elements.push(Node {
+            id,
+            parent,
+            info,
+            handle: element,
+        });
     }
     if snapshot.elements.is_empty() {
         return Err("No readable Accessibility elements.".into());
     }
     Ok(snapshot)
+}
+
+#[derive(Serialize, Debug, PartialEq)]
+#[serde(rename_all = "snake_case")]
+enum Operation {
+    Press,
+    Focus,
+    SetText(String),
+}
+
+fn parse_operation(command: &str) -> Result<(usize, Operation), String> {
+    let (verb, args) = command.split_once(' ').ok_or("Expected an element ID.")?;
+    let (id, text) = match args.trim().split_once(' ') {
+        Some((id, text)) => (id, Some(text)),
+        None => (args.trim(), None),
+    };
+    let id = id
+        .parse::<usize>()
+        .ok()
+        .filter(|id| (1..=LIMIT).contains(id))
+        .ok_or("Invalid element ID.")?;
+    let op = match (verb, text) {
+        ("/press", None) => Operation::Press,
+        ("/focus", None) => Operation::Focus,
+        ("/set", Some(value))
+            if !value.trim().is_empty()
+                && value.len() <= 2048
+                && !value.chars().any(char::is_control) =>
+        {
+            Operation::SetText(value.to_owned())
+        }
+        _ => {
+            return Err(
+                "Use /press ID, /focus ID or /set ID single-line text (up to 2048 bytes).".into(),
+            );
+        }
+    };
+    Ok((id, op))
+}
+
+impl Element {
+    fn settable(&self, key: &str) -> bool {
+        let key = CFString::new(key);
+        let mut value = 0;
+        // SAFETY: Live CF objects and a writable Boolean output.
+        unsafe {
+            AXUIElementIsAttributeSettable(self.raw(), key.as_concrete_TypeRef(), &mut value) == 0
+                && value != 0
+        }
+    }
+
+    fn pressable(&self) -> bool {
+        let mut out = ptr::null();
+        // SAFETY: AX returns an owned array of action names on success.
+        unsafe {
+            if AXUIElementCopyActionNames(self.raw(), &mut out) != 0 || out.is_null() {
+                return false;
+            }
+            let actions = CFArray::<CFType>::wrap_under_create_rule(out);
+            actions
+                .iter()
+                .any(|v| v.downcast::<CFString>().is_some_and(|s| s == "AXPress"))
+        }
+    }
+
+    fn apply(&self, operation: &Operation) -> Result<(), String> {
+        // SAFETY: The retained handle and all CF arguments live until each call returns.
+        let code = unsafe {
+            match operation {
+                Operation::Press => AXUIElementPerformAction(
+                    self.raw(),
+                    CFString::new("AXPress").as_concrete_TypeRef(),
+                ),
+                Operation::Focus => AXUIElementSetAttributeValue(
+                    self.raw(),
+                    CFString::new("AXFocused").as_concrete_TypeRef(),
+                    CFBoolean::true_value().as_CFTypeRef(),
+                ),
+                Operation::SetText(text) => AXUIElementSetAttributeValue(
+                    self.raw(),
+                    CFString::new("AXValue").as_concrete_TypeRef(),
+                    CFString::new(text).as_CFTypeRef(),
+                ),
+            }
+        };
+        if code == 0 {
+            Ok(())
+        } else {
+            Err(format!(
+                "Accessibility action failed ({}). Refresh the snapshot.",
+                error_string(code)
+            ))
+        }
+    }
+}
+
+fn validate_target(old: &Info, new: &Info, op: &Operation) -> Result<(), String> {
+    if old.role != new.role
+        || old.label != new.label
+        || new.enabled == Some(false)
+        || old.enabled != new.enabled
+    {
+        return Err("Element changed or disabled. Inspect again.".into());
+    }
+    if matches!(op, Operation::SetText(_))
+        && !matches!(
+            new.role.as_str(),
+            "AXTextField" | "AXTextArea" | "AXComboBox"
+        )
+    {
+        return Err("Only editable text controls accept /set.".into());
+    }
+    Ok(())
+}
+
+#[derive(Serialize)]
+pub struct Interaction {
+    application: String,
+    pid: i32,
+    scope: &'static str,
+    id: usize,
+    root_label: String,
+    target: Info,
+    operation: Operation,
+    #[serde(skip)]
+    root: Element,
+    #[serde(skip)]
+    handle: Element,
+}
+
+impl Snapshot {
+    pub fn prepare(&self, command: &str) -> Result<Interaction, String> {
+        let (id, operation) = parse_operation(command)?;
+        let node = self
+            .elements
+            .get(id - 1)
+            .ok_or("No such ID in the current snapshot.")?;
+        let action = Interaction {
+            application: self.application.clone(),
+            pid: self.pid,
+            scope: self.scope,
+            id,
+            root_label: self.elements[0].info.label.clone(),
+            target: node.info.clone(),
+            operation,
+            root: self.elements[0].handle.clone(),
+            handle: node.handle.clone(),
+        };
+        action.check()?;
+        Ok(action)
+    }
+}
+
+impl Interaction {
+    fn check(&self) -> Result<(), String> {
+        let app = application(Some(self.pid))?;
+        let key = if self.scope == "menu" {
+            "AXMenuBar"
+        } else {
+            "AXFocusedWindow"
+        };
+        if self.handle.pid()? != self.pid
+            || app.child(key).as_ref() != Some(&self.root)
+            || app.string("AXTitle").as_ref() != Some(&self.application)
+            || info(&self.root).is_none_or(|root| root.label != self.root_label)
+        {
+            return Err("Application or window changed. Inspect again.".into());
+        }
+        let current =
+            info(&self.handle).ok_or("Element unavailable or protected. Inspect again.")?;
+        validate_target(&self.target, &current, &self.operation)?;
+        let supported = match self.operation {
+            Operation::Press => self.handle.pressable(),
+            Operation::Focus => self.handle.settable("AXFocused"),
+            Operation::SetText(_) => self.handle.settable("AXValue"),
+        };
+        if !supported {
+            return Err("This element does not support that operation.".into());
+        }
+        Ok(())
+    }
+    pub fn execute(&self) -> Result<(), String> {
+        self.check()?;
+        self.handle.apply(&self.operation)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn operations_require_exact_ids_and_arguments() {
+        assert_eq!(
+            parse_operation("/set 5 Hello world").unwrap(),
+            (5, Operation::SetText("Hello world".into()))
+        );
+        assert_eq!(parse_operation("/press 1").unwrap(), (1, Operation::Press));
+        assert_eq!(parse_operation("/focus 3").unwrap(), (3, Operation::Focus));
+        for invalid in [
+            "/press 0",
+            "/press 301",
+            "/focus 1 x",
+            "/set 2",
+            "/set 2 a\nb",
+            "/press",
+            "/quit 1",
+        ] {
+            assert!(parse_operation(invalid).is_err());
+        }
+    }
+    #[test]
+    fn refuse_changed_disabled_and_non_text_controls() {
+        let button = Info {
+            role: "AXButton".into(),
+            label: "Save".into(),
+            enabled: Some(true),
+            focused: None,
+        };
+        let mut changed = button.clone();
+        changed.label = "Delete".into();
+        assert!(validate_target(&button, &changed, &Operation::Press).is_err());
+        changed = button.clone();
+        changed.enabled = Some(false);
+        assert!(validate_target(&button, &changed, &Operation::Press).is_err());
+        assert!(validate_target(&button, &button, &Operation::SetText("hello".into())).is_err());
+        assert!(validate_target(&button, &button, &Operation::Press).is_ok());
+    }
 }

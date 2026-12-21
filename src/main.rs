@@ -153,10 +153,30 @@ fn request(engine: &mut needle::Engine, line: &str) -> Result<Plan, String> {
     engine.plan(line)
 }
 
+#[derive(serde::Serialize)]
+#[serde(untagged)]
+enum Pending {
+    Plan(Plan),
+    #[cfg(target_os = "macos")]
+    Accessibility(ax::Interaction),
+}
+
+impl Pending {
+    fn execute(self) -> Result<(), String> {
+        match self {
+            Self::Plan(plan) => plan.execute(),
+            #[cfg(target_os = "macos")]
+            Self::Accessibility(action) => action.execute(),
+        }
+    }
+}
+
 fn interactive() -> Result<(), String> {
-    const GUIDE: &str = "Enter an English request or /voice [seconds] to record. /screen analyzes the main display. /region lets you select an area. /image FILE analyzes a file. /run reviews and executes the last preview. /cancel discards it. /apps lists installed apps. /quit exits.";
+    const GUIDE: &str = "Enter an English request or /voice [seconds] to record. /screen analyzes the main display. /region lets you select an area. /image FILE analyzes a file. /ax [PID] or /menus [PID] lists controls. /press ID, /focus ID or /set ID text previews an action. /run reviews and executes the last preview. /cancel discards it. /apps lists installed apps. /quit exits.";
     let mut engine = needle::Engine::load()?;
-    let mut pending: Option<Plan> = None;
+    let mut pending: Option<Pending> = None;
+    #[cfg(target_os = "macos")]
+    let mut snapshot: Option<ax::Snapshot> = None;
     eprintln!("Sezi • Needle 3\n{GUIDE}");
     while let Some(line) = read_line("sezi> ")? {
         match line.as_str() {
@@ -166,6 +186,43 @@ fn interactive() -> Result<(), String> {
             "/apps" => {
                 for path in sezi::Apps::discover().paths() {
                     eprintln!("{:?}", path);
+                }
+            }
+            #[cfg(target_os = "macos")]
+            _ if matches!(line.split_whitespace().next(), Some("/ax" | "/menus")) => {
+                pending = None;
+                snapshot = None;
+                let (mode, target) = line
+                    .split_once(' ')
+                    .map_or((line.as_str(), None), |(mode, pid)| {
+                        (mode, Some(pid.trim()))
+                    });
+                match ax::inspect(target, mode == "/menus") {
+                    Ok(tree) => {
+                        show(&tree)?;
+                        snapshot = Some(tree);
+                    }
+                    Err(e) => eprintln!("Sezi: {e}"),
+                }
+            }
+            #[cfg(target_os = "macos")]
+            _ if matches!(
+                line.split_whitespace().next(),
+                Some("/press" | "/focus" | "/set")
+            ) =>
+            {
+                pending = None;
+                let Some(tree) = &snapshot else {
+                    eprintln!("Inspect with /ax or /menus first.");
+                    continue;
+                };
+                match tree.prepare(&line) {
+                    Ok(action) => {
+                        show(&action)?;
+                        pending = Some(Pending::Accessibility(action));
+                        eprintln!("Preview only. Use /run to confirm.");
+                    }
+                    Err(e) => eprintln!("Sezi: {e}"),
                 }
             }
             "/screen" | "/region" => {
@@ -209,6 +266,10 @@ fn interactive() -> Result<(), String> {
                     eprintln!("Cancelled.");
                     continue;
                 }
+                #[cfg(target_os = "macos")]
+                {
+                    snapshot = None;
+                }
                 match plan.execute() {
                     Ok(()) => eprintln!("Actions completed."),
                     Err(e) => eprintln!("Sezi: {e}"),
@@ -219,7 +280,7 @@ fn interactive() -> Result<(), String> {
                 match request(&mut engine, &line) {
                     Ok(plan) => {
                         preview(&plan, false)?;
-                        pending = Some(plan);
+                        pending = Some(Pending::Plan(plan));
                     }
                     Err(e) => eprintln!("Sezi: {e}"),
                 }

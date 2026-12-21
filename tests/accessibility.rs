@@ -37,3 +37,31 @@ fn reject_invalid_inspection_requests() {
         assert!(!result.status.success() && result.stdout.is_empty());
     }
 }
+
+#[test]
+#[ignore = "requires ./setup-needle.sh"]
+fn interaction_requires_a_live_snapshot_and_clears_old_previews() {
+    use std::{io::Write, process::Stdio};
+    let mut child = Command::new(env!("CARGO_BIN_EXE_sezi"))
+        .arg("-i")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(b"Open Figma\n/press 1\n/run\n/ax 0\n/focus 1\n/set 1 sample\n/run\n/quit\n")
+        .unwrap();
+    let output = child.wait_with_output().unwrap();
+    assert!(output.status.success());
+    let status = String::from_utf8(output.stderr).unwrap();
+    assert_eq!(
+        status.matches("Inspect with /ax or /menus first.").count(),
+        3,
+        "{status}"
+    );
+    assert_eq!(status.matches("No pending preview.").count(), 2, "{status}");
+}
