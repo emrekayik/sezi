@@ -2,7 +2,14 @@
 
 **A macOS menu bar assistant that turns English requests into actions you can review.**
 
-Press **⌃⌥Space** in the app you want to control. Type or say *“Open Safari then move the window to the left half then open a new tab.”* Sezi shows the steps in order. Choose **Run actions** to apply them once, or **Discard** to edit your request.
+Press **⌃⌥Space** in the app you want to control. Type or say *“Open Safari then move the window to the left half.”* Sezi shows the steps in order. Choose **Run actions** to apply them once, or **Discard** to edit your request.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/command-dark.png">
+    <img src="docs/screenshots/command-light.png" width="584" alt="Sezi’s Command panel with a request to open Safari and move its window to the left half of the screen">
+  </picture>
+</p>
 
 Sezi runs speech recognition, command planning, and visual checks on your Mac. After the initial model download, inference works offline without an API key. Actions such as web searches still use the network.
 
@@ -100,6 +107,13 @@ Press **Escape** to dismiss the panel. The waveform menu also lets you switch to
 
 Open **Permissions** in the panel or choose **Permissions…** from the waveform menu. Use **Request** to ask for access, **Settings** to open the relevant macOS pane, and **Refresh** to check again.
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/permissions-dark.png">
+    <img src="docs/screenshots/permissions-light.png" width="584" alt="Permissions panel showing access status and controls for Accessibility, Screen Recording, Microphone, and Automation">
+  </picture>
+</p>
+
 | Permission | When to grant it |
 | --- | --- |
 | Accessibility | To inspect controls, click, scroll, position windows, or navigate a browser |
@@ -121,6 +135,13 @@ In the menu app, separate steps with **then** or a line break. You can combine u
 | `Scroll down until you find the Save button then click the Save button` | Checks visibility before each scroll and resolves the click separately. |
 | `Open a new tab then switch to the previous tab` | Sends the reviewed shortcuts to the focused browser. |
 | `Open YouTube, search for Rust tutorials and play a random video` | Opens the search in the default browser, verifies the query, and selects a visible watch link. |
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/workflow-dark.png">
+    <img src="docs/screenshots/workflow-light.png" width="584" alt="Reviewing three steps before Sezi opens YouTube, searches for Rust tutorials, and plays a random result">
+  </picture>
+</p>
 
 **What happens during a run**
 
@@ -181,9 +202,16 @@ Open **Memory** to manage what Sezi keeps on your Mac.
 | Tab | Example | What persists |
 | --- | --- | --- |
 | **Preferences** | Save `browser` → `Safari`, then ask `Open my browser`. | App aliases and a preferred volume |
-| **Routines** | Save `Start work` → `Open Safari then move the window to the left half`. | Trigger phrases and the full steps you enter |
+| **Routines** | Save `start work` → `Open Safari then open a new tab`. | Trigger phrases and the full steps you enter |
 | **Notes** | Save a note named `project`, then ask `Recall project`. | Named text, displayed as data and never executed |
 | **History** | Enable **Remember completed actions**. | Up to 50 successful entries containing timestamps and action types |
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/routines-dark.png">
+    <img src="docs/screenshots/routines-light.png" width="584" alt="The Routines tab in Memory with example commands saved under music, reading mode, and start work">
+  </picture>
+</p>
 
 Routine triggers ignore case and final punctuation. An exact match takes priority over a regular request. Sezi expands the routine once and presents it for review. History is optional. Disabling it stops new entries. Use **Clear history** to remove existing entries.
 
