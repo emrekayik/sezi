@@ -17,6 +17,7 @@ final class Session: ObservableObject {
     let usage = UsageMonitor()
     let listener = Listener()
     let models = ModelStore()
+    let updates = Updates()
     var scheduleChanged: () -> Void = {}
     @Published var schedules = (try? JSONDecoder().decode([String: DailySchedule].self, from:
         UserDefaults.standard.data(forKey: "sezi.schedules") ?? Data())) ?? [:] {
@@ -463,6 +464,9 @@ final class Delegate: NSObject, NSApplicationDelegate {
         }
         let settings = menu.addItem(withTitle: "Settings…", action: #selector(showSettings), keyEquivalent: ",")
         settings.target = self
+        if !CommandLine.arguments.contains("--workflow-test") {
+            session.updates.start(in: menu)
+        }
         let permissions = menu.addItem(withTitle: "Permissions…", action: #selector(showPermissions), keyEquivalent: "")
         permissions.target = self
         let speech = menu.addItem(withTitle: "Spoken feedback", action: #selector(toggleSpeech(_:)), keyEquivalent: "")
@@ -657,7 +661,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
         showSettings()
         guard session.mode == "settings", session.shortcutChoice == shortcut.selected,
               session.models.models.map(\.name) == ["Whistle", "Mirage"],
-              ToolPreset.example?.payload != nil,
+              session.updates.available, ToolPreset.example?.payload != nil,
               Bundle.main.url(forResource: "Sezi", withExtension: "icns") != nil else {
             print("Settings, icon or model catalog failed.")
             exit(1)

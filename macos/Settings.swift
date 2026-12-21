@@ -47,6 +47,8 @@ struct SettingsView: View {
             Toggle("Remember completed actions", isOn: $session.keepHistory)
             Text("Keep up to 50 entries on this Mac. Manage them in Memory → History.")
                 .font(.callout).foregroundStyle(.secondary)
+            Divider()
+            UpdatePreferences(updates: session.updates)
             Spacer(minLength: 0)
             Button("Show welcome guide…") { session.mode = "welcome" }
         }

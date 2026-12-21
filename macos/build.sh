@@ -18,6 +18,11 @@ if [ "$identity" != - ]; then
 else
     echo "Ad hoc build. Privacy permissions may reset on updates." >&2
 fi
+if [ "$(uname -m)" != arm64 ]; then
+    echo "Sezi currently packages Apple silicon builds only." >&2
+    exit 1
+fi
+sparkle=$(./macos/sparkle.sh)
 cargo build --locked --release
 app="${SEZI_APP_PATH:-$PWD/target/Sezi.app}"
 contents="$app/Contents"
@@ -43,9 +48,31 @@ for model in whistle mirage; do
         unlink "$contents/Resources/$model.cact"
     fi
 done
-swiftc -swift-version 5 -O -emit-library -module-cache-path "$PWD/target/swift-cache" \
+chmod 644 "$contents"/Resources/*.cact
+chmod 755 "$contents/Frameworks/libcactus.dylib"
+cp macos/licenses/Cactus.txt "$contents/Resources/Cactus-LICENSE.txt"
+cp "$sparkle/LICENSE" "$contents/Resources/Sparkle-LICENSE.txt"
+framework="$contents/Frameworks/Sparkle.framework"
+ditto --noextattr --noqtn "$sparkle/Sparkle.framework" "$framework"
+swiftc -swift-version 5 -target arm64-apple-macos14.0 -O -emit-library \
+    -module-cache-path "$PWD/target/swift-cache" -F "$sparkle" -framework Sparkle \
+    -Xlinker -rpath -Xlinker @loader_path -Xlinker -install_name -Xlinker @rpath/SeziUI.dylib \
     -module-name SeziUI macos/*.swift -o "$contents/Frameworks/SeziUI.dylib"
-for lib in "$contents"/Frameworks/*.dylib; do codesign --force --sign "$identity" "$lib"; done
-codesign --force --sign "$identity" "$app"
+sign_component() {
+    if [ "$distribution" = 1 ]; then
+        codesign --force --options runtime --timestamp --sign "$identity" "$1"
+    else
+        codesign --force --sign "$identity" "$1"
+    fi
+}
+distribution=0
+if [ "$identity" != - ] && security find-identity -v -p codesigning | grep -iF "$identity" | grep -q 'Developer ID Application:'; then
+    distribution=1
+fi
+nested="$framework/Versions/B"
+for part in "$nested"/XPCServices/*.xpc "$nested/Autoupdate" "$nested/Updater.app" "$framework" "$contents"/Frameworks/*.dylib; do
+    sign_component "$part"
+done
+sign_component "$app"
 codesign --verify --deep --strict "$app"
 echo "$app"

@@ -6,8 +6,17 @@
 <key>CFBundleIconFile</key><string>Sezi.icns</string>
 <key>CFBundleName</key><string>Sezi</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>0.5.0</string>
+<key>CFBundleShortVersionString</key><string>1.0.0</string>
 <key>CFBundleVersion</key><string>1</string>
+<key>LSMinimumSystemVersion</key><string>14.0</string>
+<key>SUFeedURL</key><string>https://github.com/emrekayik/sezi/releases/latest/download/appcast.xml</string>
+<key>SUPublicEDKey</key><string>feT5EhihZDyNQrCjsD+lG4RWFqu8ApVbktTj4eqPP6M=</string>
+<key>SUEnableAutomaticChecks</key><false/>
+<key>SUAutomaticallyUpdate</key><false/>
+<key>SUVerifyUpdateBeforeExtraction</key><true/>
+<key>SURequireSignedFeed</key><true/>
+<key>SURequireFeedBundleIdentifier</key><true/>
+<key>SUSignedFeedFailureExpirationInterval</key><integer>0</integer>
 <key>LSUIElement</key><true/>
 <key>LSMultipleInstancesProhibited</key><true/>
 <key>NSMicrophoneUsageDescription</key><string>Use local voice commands, hold to talk or listen for Hey Sezi when you enable it.</string>
