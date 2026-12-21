@@ -663,7 +663,7 @@ mod tests {
             ("Fill the Name field with Alice", "AXTextField", "Name"),
             ("Click the File menu", "AXMenuBarItem", "File"),
         ] {
-            let Intent::Control(control) = engine.infer(query, label != "Save").unwrap() else {
+            let Intent::Control(control) = engine.plan(query).unwrap() else {
                 panic!("Expected a control")
             };
             let node = Info {
@@ -681,8 +681,7 @@ mod tests {
                 assert!(matches!(control,Control::SetFieldValue{value,..} if value=="Alice"));
             }
         }
-        let Intent::Control(click) = engine.infer("Click the Open Safari button", true).unwrap()
-        else {
+        let Intent::Control(click) = engine.plan("Click the Open Safari button").unwrap() else {
             panic!("Expected button request")
         };
         let button = Info {

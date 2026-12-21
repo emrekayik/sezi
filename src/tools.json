@@ -169,25 +169,5 @@
       "properties": {},
       "required": []
     }
-  },
-  {
-    "name": "click_element",
-    "description": "Click a button, link, checkbox or menu item by its visible label.",
-    "parameters": {
-      "type": "object",
-      "properties": {
-        "label": {
-          "type": "string",
-          "description": "Name of the target UI control."
-        }
-      },
-      "required": [
-        "label"
-      ]
-    },
-    "triggers": [
-      "click",
-      "tap"
-    ]
   }
 ]

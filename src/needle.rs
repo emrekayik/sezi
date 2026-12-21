@@ -120,7 +120,15 @@ pub struct Engine {
 
 impl Engine {
     pub fn load() -> Result<Self, String> {
-        let tools = CString::new(include_str!("tools.json")).expect("static JSON contains no NUL");
+        // Keep the UI schema first so Needle retains field labels when filling controls.
+        let ui_tools = include_str!("ui-tools.json").trim();
+        let desktop = include_str!("tools.json").trim();
+        let tools = CString::new(format!(
+            "{},{}",
+            ui_tools.strip_suffix(']').unwrap(),
+            desktop.strip_prefix('[').unwrap()
+        ))
+        .expect("static tool schemas");
         let dir = crate::assets();
         let weights = fs::read(dir.join("needle3.cact"))
             .map_err(|e| format!("Cannot read Needle 3 weights. Run ./setup-needle.sh. {e}"))?;
@@ -155,7 +163,7 @@ impl Engine {
                 whistle: None,
                 mirage: None,
                 tools,
-                ui_tools: CString::new(include_str!("ui-tools.json")).expect("static UI tools"),
+                ui_tools: CString::new(ui_tools).expect("static UI tools"),
                 youtube_tools: CString::new(include_str!("youtube-tools.json"))
                     .expect("static YouTube tools"),
                 mouse_tools: CString::new(include_str!("mouse-tools.json"))
