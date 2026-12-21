@@ -518,8 +518,20 @@ final class Delegate: NSObject, NSApplicationDelegate {
         for permission in Permission.allCases {
             print(permission.rawValue, permission.status.rawValue)
         }
+        showSettings()
+        guard session.mode == "settings", session.shortcutChoice == shortcut.selected,
+              session.models.models.map(\.name) == ["Whistle", "Mirage"],
+              Bundle.main.url(forResource: "Sezi", withExtension: "icns") != nil else {
+            print("Settings, icon or model catalog failed.")
+            exit(1)
+        }
+        session.open(mode: "welcome")
+        guard session.mode == "welcome", !session.ready, session.panel.level == .normal else {
+            print("Welcome guide failed.")
+            exit(1)
+        }
         session.dismiss()
-        print("Menu, shortcut, panel, desktop and YouTube previews, discard, memory and permissions passed.")
+        print("Menu, shortcut, previews, memory, permissions, settings, model catalog and welcome guide passed.")
         NSApp.terminate(nil)
     }
 
