@@ -10,6 +10,7 @@ use std::{
 const HELP: &str = r#"Sezi • Local desktop assistant
 
   sezi "Please launch Chrome and turn the volume down to 40%"
+  sezi --image picture.png
   sezi --voice [seconds]
   sezi --audio command.wav
   sezi --interactive | -i
@@ -18,6 +19,7 @@ const HELP: &str = r#"Sezi • Local desktop assistant
 
 Preview by default. Use --execute to run a reviewed plan on macOS.
 Needle 3 previews all prompts. The --needle flag is optional. Run ./setup-needle.sh once before use.
+Image analysis requires ./setup-needle.sh --vision.
 Voice requires FFmpeg and ./setup-needle.sh --voice. Recording defaults to 5 seconds.
 Use --apps to list installed applications."#;
 
@@ -40,6 +42,13 @@ fn run() -> Result<(), String> {
             println!("{}", path.display());
         }
         return Ok(());
+    }
+    if input == "--image" && !execute {
+        let file = args.next().ok_or("Expected a PNG or JPEG file.")?;
+        if args.next().is_some() {
+            return Err("Usage: sezi --image FILE".into());
+        }
+        return show(&needle::Engine::load()?.image(std::path::Path::new(&file))?);
     }
     if input == "--voice" && !execute {
         let seconds = audio::duration(args.next().as_deref())?;
@@ -180,11 +189,16 @@ fn interactive() -> Result<(), String> {
     Ok(())
 }
 
-fn preview(plan: &Plan, execute: bool) -> Result<(), String> {
+fn show(value: &impl serde::Serialize) -> Result<(), String> {
     println!(
         "{}",
-        serde_json::to_string_pretty(plan).map_err(|e| e.to_string())?
+        serde_json::to_string_pretty(value).map_err(|e| e.to_string())?
     );
+    Ok(())
+}
+
+fn preview(plan: &Plan, execute: bool) -> Result<(), String> {
+    show(plan)?;
     if execute {
         plan.execute()?;
         eprintln!("Actions completed.");

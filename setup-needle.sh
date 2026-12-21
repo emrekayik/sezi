@@ -9,14 +9,17 @@ from cactus.agent import fetch
 
 assets = Path(".cactus")
 assets.mkdir(exist_ok=True)
-if sys.argv[1:] not in ([], ["--voice"]):
-    raise SystemExit("Usage: ./setup-needle.sh [--voice]")
+flags = set(sys.argv[1:])
+if flags - {"--voice", "--vision"}:
+    raise SystemExit("Usage: ./setup-needle.sh [--voice] [--vision]")
 models = [
     ("engine", fetch.fetch_library(dest_dir=fetch.engine_cache_dir())),
     ("needle3.cact", fetch.fetch_weights(3)),
 ]
-if sys.argv[1:]:
+if "--voice" in flags:
     models.append(("whistle.cact", fetch.fetch_weights(fetch.WHISTLE)))
+if "--vision" in flags:
+    models.append(("mirage.cact", fetch.fetch_weights(fetch.MIRAGE)))
 for name, source in models:
     link = assets / name
     if link.is_symlink():

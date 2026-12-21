@@ -38,6 +38,21 @@ Needle 3 handles every English prompt. The optional `--needle` flag remains
 available for compatibility. Prompts always produce previews. If inference
 fails, Sezi returns an error. Apps must be installed before execution.
 
+## Local image analysis
+
+Install the optional Mirage model with `./setup-needle.sh --vision`. Include
+`--voice` in the same command to install Whistle too.
+
+```sh
+cargo run -- --image tests/fixtures/open-safari.png
+```
+
+Sezi accepts PNG and JPEG files up to 64 MiB and 8192 pixels per side.
+The JSON includes image dimensions, scene attributes, detected objects and
+English OCR text. Bounding boxes use Mirage's native coordinates, not screen
+pixels. Scores and labels are estimates. Check important details visually.
+Image content never becomes a command, even if it says “Open Safari”.
+
 ## English voice commands
 
 Install FFmpeg and fetch the optional Whistle weights once. Text commands still
@@ -124,7 +139,7 @@ If a macOS action fails, earlier actions remain in effect and later actions stop
 cargo fmt --check
 cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
-# Include real Needle inference after setup
+# Include real model inference after ./setup-needle.sh --vision
 cargo test --locked -- --include-ignored
 ```
 

@@ -1,4 +1,5 @@
 //! One local engine per CLI process. Cactus keeps process-global model state.
+mod vision;
 use libloading::Library;
 use serde::Deserialize;
 use sezi::{Action, Plan};
@@ -47,6 +48,7 @@ pub struct Engine {
     library: Library,
     _weights: Vec<u8>,
     whistle: Option<Vec<u8>>,
+    mirage: Option<Vec<u8>>,
     _tools: CString,
 }
 
@@ -78,6 +80,7 @@ impl Engine {
                 library: lib,
                 _weights: weights,
                 whistle: None,
+                mirage: None,
                 _tools: tools,
             })
         }
