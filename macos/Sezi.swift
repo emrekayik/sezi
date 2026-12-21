@@ -218,7 +218,10 @@ final class Session: ObservableObject {
                 message = String(decoding: data, as: UTF8.self)
             }
             pointer = obj?["pointer"] as? Bool == true
-            if pointer {
+            if obj?["workflow"] as? Bool == true {
+                if obj?["mirage"] as? Bool == true { message += "\nVerify named controls with Mirage during execution." }
+                message += "\nPress Escape to stop between steps."
+            } else if pointer {
                 let calls = preview["tool_calls"] as? [[String: Any]]
                 switch calls?.first?["name"] as? String {
                 case "find_youtube_video": message += "\nUp to 8 scrolls. Stops without clicking."

@@ -9,7 +9,7 @@ use std::{
     ptr::null,
 };
 
-#[derive(Deserialize)]
+#[derive(Deserialize, serde::Serialize, Clone)]
 #[serde(
     tag = "name",
     content = "arguments",
@@ -196,6 +196,11 @@ impl Engine {
     }
 
     pub fn speech_plan(&mut self, samples: &[f32]) -> Result<Intent, String> {
+        let text = self.transcribe(samples)?;
+        self.plan(&text)
+    }
+
+    pub fn transcribe(&mut self, samples: &[f32]) -> Result<String, String> {
         self.load_whistle()?;
         let mut buffer = vec![0u8; 262144];
         let count = c_int::try_from(samples.len()).map_err(|_| "Audio too long.")?;
@@ -240,7 +245,7 @@ impl Engine {
             return Err("Whistle detected no speech.".into());
         }
         eprintln!("Transcript: {text:?}");
-        self.plan(text)
+        Ok(text.to_owned())
     }
 
     pub fn plan(&mut self, prompt: &str) -> Result<Intent, String> {

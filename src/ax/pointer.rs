@@ -163,7 +163,7 @@ pub extern "C" fn stop() {
     STOP.store(true, Ordering::Relaxed);
 }
 
-fn check_stop() -> Result<(), String> {
+pub(crate) fn check_stop() -> Result<(), String> {
     // SAFETY: Poll only the Escape virtual key (53) in combined session state.
     if STOP.load(Ordering::Relaxed) || unsafe { CGEventSourceKeyState(0, 53) } {
         Err("Cancelled with Escape.".into())
@@ -171,7 +171,7 @@ fn check_stop() -> Result<(), String> {
         Ok(())
     }
 }
-fn pause(ms: u64) -> Result<(), String> {
+pub(crate) fn pause(ms: u64) -> Result<(), String> {
     let until = Instant::now() + Duration::from_millis(ms);
     while Instant::now() < until {
         check_stop()?;

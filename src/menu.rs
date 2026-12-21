@@ -1,5 +1,6 @@
 //! In-process bridge. Only the worker owns the models and live AX handles.
-use super::{Intent, Pending, ax, needle::Engine, record, resolve};
+mod agent;
+use super::{Intent, Pending, ax, needle::Engine, resolve};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
@@ -42,6 +43,7 @@ enum Request {
 }
 
 enum Review {
+    Workflow(i32, agent::Workflow),
     AwaitingMirage(i32, ax::Interaction),
     Ready(i32, Pending),
 }
@@ -80,6 +82,12 @@ impl Session {
                 Ok(preview)
             }
             Request::Execute { pid } => {
+                if let Some(Review::Workflow(target, flow)) = previous {
+                    if pid != target {
+                        return Err("Target application changed.".into());
+                    }
+                    return Ok(json!({"result":flow.run(&mut self.engine,pid)?}));
+                }
                 let Some(Review::Ready(target, action)) = previous else {
                     return Err("No reviewed preview to execute.".into());
                 };
@@ -98,10 +106,20 @@ impl Session {
                 if pid <= 0 {
                     return Err("Select a target application first.".into());
                 }
-                let intent = if voice {
-                    record(&mut self.engine, 5)?
+                let text = if voice {
+                    self.engine.load_whistle()?;
+                    self.engine.transcribe(&crate::audio::microphone(5)?)?
                 } else {
-                    self.engine.plan(&text)?
+                    text
+                };
+                let intent = match agent::plan(&mut self.engine, &text, mirage)? {
+                    agent::Planned::Single(intent) => intent,
+                    agent::Planned::Sequence(flow) => {
+                        ax::pointer::arm();
+                        let preview = flow.preview();
+                        self.pending = Some(Review::Workflow(pid, flow));
+                        return Ok(preview);
+                    }
                 };
                 let tree = if matches!(intent, Intent::Control(_)) {
                     Some(ax::inspect(Some(&pid.to_string()), false)?)

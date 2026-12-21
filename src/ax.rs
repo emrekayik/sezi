@@ -91,6 +91,31 @@ impl Element {
     }
 }
 
+pub fn require_focus(pid: i32) -> Result<(), String> {
+    if application(None)?.pid()? != pid {
+        return Err("Foreground app changed.".into());
+    }
+    Ok(())
+}
+
+pub fn active_bundle(bundle: &std::path::Path) -> Result<i32, String> {
+    use std::os::unix::ffi::OsStrExt;
+    unsafe extern "C" {
+        fn proc_pidpath(pid: i32, buf: *mut u8, size: u32) -> i32;
+    }
+    let pid = application(None)?.pid()?;
+    let mut buf = [0u8; 4096];
+    // SAFETY: proc_pidpath writes at most the supplied buffer capacity.
+    let len = unsafe { proc_pidpath(pid, buf.as_mut_ptr(), buf.len() as u32) };
+    if len <= 0
+        || !std::path::Path::new(std::ffi::OsStr::from_bytes(&buf[..len as usize]))
+            .starts_with(bundle)
+    {
+        return Err("Waiting for the requested application to become active.".into());
+    }
+    Ok(pid)
+}
+
 fn application(pid: Option<i32>) -> Result<Element, String> {
     // SAFETY: Create functions return owned objects. Check for NULL before wrapping.
     unsafe {
