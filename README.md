@@ -31,8 +31,24 @@ Review the target and every action. **Run actions** executes the preview once.
 - **Command** handles desktop commands and five-second voice requests. The
   microphone uses FFmpeg from Homebrew and requires microphone permission.
 - **UI control** resolves a control in the original application's focused window.
-- **Verify with Mirage** also checks its visible label. Sezi hides the panel
+- **Mirage** also checks its visible label. Sezi hides the panel
   for verification. Grant Accessibility and Screen Recording to Sezi as needed.
+
+### Permissions
+
+Choose **Permissions…** from the waveform menu or select **Permissions** in
+the panel. Checking access does not prompt for permissions. **Request** asks
+macOS for access. **Settings** opens the corresponding Privacy & Security
+pane. If Sezi is missing under Accessibility, add the running app bundle.
+Use **Refresh** after making changes or restart Sezi if required.
+
+Accessibility enables pointer and UI control. Screen Recording lets Mirage
+inspect screen regions. Microphone access enables voice input. Automation
+is listed per target app. Check System Events under Sezi in Settings after
+using an action that needs it. These checks apply to the menu app. Terminal
+commands may require separate permissions for the terminal.
+
+### Command shortcuts
 
 The **Try** shortcuts fill the input without running anything. Press Return
 to preview. Choose **Discard** to edit or **Run actions** to confirm.

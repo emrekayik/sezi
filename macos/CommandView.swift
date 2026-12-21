@@ -28,8 +28,9 @@ struct CommandView: View {
     private let modes = [
         ("command", "Command", "command"),
         ("ui", "UI control", "cursorarrow.click"),
-        ("visual", "Verify with Mirage", "viewfinder"),
-        ("memory", "Memory", "tray.full")
+        ("visual", "Mirage", "viewfinder"),
+        ("memory", "Memory", "tray.full"),
+        ("permissions", "Permissions", "lock.shield")
     ]
 
     var body: some View {
@@ -37,7 +38,9 @@ struct CommandView: View {
             header
             tabs
             Divider()
-            if session.mode == "memory" {
+            if session.mode == "permissions" {
+                PermissionsView().padding(20)
+            } else if session.mode == "memory" {
                 MemoryView(session: session).padding(20)
             } else {
                 VStack(alignment: .leading, spacing: 14) {
@@ -56,7 +59,7 @@ struct CommandView: View {
         .background(Color(nsColor: .windowBackgroundColor))
         .tint(.iris)
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { note in
-            if note.object as? NSWindow === session.panel { editing = !locked && session.mode != "memory" }
+            if note.object as? NSWindow === session.panel { editing = !locked && session.mode != "memory" && session.mode != "permissions" }
         }
         .onChange(of: session.mode) { _, mode in
             session.clear()
@@ -64,7 +67,7 @@ struct CommandView: View {
                 session.alias = ""
                 session.preference = ""
                 session.memory()
-            } else { editing = true }
+            } else { editing = mode != "permissions" }
         }
     }
 
@@ -102,6 +105,7 @@ struct CommandView: View {
                             if selected { Capsule().fill(Color.iris).frame(height: 2) }
                         }
                 }.buttonStyle(.plain).disabled(locked)
+                    .help(mode.0 == "visual" ? "Verify with Mirage" : mode.1)
                     .accessibilityAddTraits(selected ? .isSelected : [])
             }
         }.padding(.horizontal, 14)

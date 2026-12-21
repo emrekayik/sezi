@@ -33,25 +33,27 @@ final class Session: ObservableObject {
 
     init(_ submit: @escaping Submit) { self.submit = submit }
 
-    func open() {
+    func open(mode initialMode: String = "command") {
         if busy { return }
         let active = NSWorkspace.shared.frontmostApplication
         if active?.processIdentifier != ProcessInfo.processInfo.processIdentifier {
             target = active
         }
-        mode = "command"
+        mode = initialMode
         clear()
         text = ""
         present()
     }
 
     var panelHeight: CGFloat {
+        if mode == "permissions" { return 491 }
         if mode == "memory" { return 442 }
         if busy { return 291 }
         return ready || !message.isEmpty ? 421 : 291
     }
 
     func resize() {
+        panel.level = mode == "permissions" ? .normal : .floating
         let height = panelHeight
         var frame = panel.frame
         frame.origin.y += (frame.height - height) / 2
@@ -258,6 +260,8 @@ final class Delegate: NSObject, NSApplicationDelegate {
         menu.addItem(.separator())
         let open = menu.addItem(withTitle:"Open Sezi…", action:#selector(showPanel), keyEquivalent:"")
         open.target = self
+        let permissions = menu.addItem(withTitle: "Permissions…", action: #selector(showPermissions), keyEquivalent: "")
+        permissions.target = self
         shortcut = HotKey { [weak self] in
             guard let self, !self.session.busy else { return }
             if self.session.panel.isKeyWindow { self.session.dismiss() }
@@ -350,11 +354,28 @@ final class Delegate: NSObject, NSApplicationDelegate {
             print("Memory tab failed: " + session.message)
             exit(1)
         }
+        showPermissions()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { self.checkPermissions() }
+    }
+
+    private func checkPermissions() {
+        let links = Permission.allCases.map { $0.settingsURL }
+        guard session.mode == "permissions", session.panel.isVisible,
+              session.panel.level == .normal, !session.ready,
+              Set(links).count == 4, links.allSatisfy({ NSWorkspace.shared.urlForApplication(toOpen: $0) != nil }),
+              Permission.automation.status == .review else {
+            print("Permissions panel failed.")
+            exit(1)
+        }
+        for permission in Permission.allCases {
+            print(permission.rawValue, permission.status.rawValue)
+        }
         session.dismiss()
-        print("Menu, shortcut, panel, desktop and YouTube previews, discard and memory tab passed.")
+        print("Menu, shortcut, panel, desktop and YouTube previews, discard, memory and permissions passed.")
         NSApp.terminate(nil)
     }
 
+    @objc func showPermissions() { session.open(mode: "permissions") }
     @objc func showPanel() { session.open() }
 }
 
