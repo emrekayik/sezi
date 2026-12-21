@@ -11,6 +11,11 @@ private func receive(_ ptr: UnsafePointer<CChar>) { response = String(cString: p
 
 final class Session: ObservableObject {
     let submit: Submit
+    @Published var alias = ""
+    @Published var preference = ""
+    @Published var entries: [String: String] = [:]
+    @Published var recent = ""
+    var memoryLoaded = false
     @Published var text = ""
     @Published var mode = "command"
     @Published var message = ""
@@ -29,14 +34,14 @@ final class Session: ObservableObject {
         if active?.processIdentifier != ProcessInfo.processInfo.processIdentifier {
             target = active
         }
+        mode = "command"
         clear()
         text = ""
-        mode = "command"
         present()
     }
 
     func resize() {
-        let height: CGFloat = ready || !message.isEmpty ? 440 : 208
+        let height: CGFloat = mode == "memory" || ready || !message.isEmpty ? 440 : 208
         var frame = panel.frame
         frame.origin.y += (frame.height - height) / 2
         frame.size.height = height
@@ -63,6 +68,43 @@ final class Session: ObservableObject {
         clear()
         panel.orderOut(nil)
         if NSApp.isActive { target?.activate() }
+    }
+
+    func memory(_ command: String = "memory", name: String = "", value: String = "") {
+        guard !busy else { return }
+        var request = ["command": command]
+        if command == "save" || command == "forget" { request["name"] = name }
+        if command == "save" { request["value"] = value }
+        guard let data = try? JSONSerialization.data(withJSONObject: request) else { return }
+        let input = String(decoding: data, as: UTF8.self)
+        let send = submit
+        let ticket = generation
+        busy = true
+        ready = false
+        error = false
+        message = ""
+        worker.async {
+            response = ""
+            input.withCString { send($0, receive) }
+            let result = Data(response.utf8)
+            DispatchQueue.main.async {
+                self.busy = false
+                guard self.generation == ticket else { return }
+                let object = (try? JSONSerialization.jsonObject(with: result)) as? [String: Any]
+                if let entries = object?["preferences"] as? [String: String],
+                   let context = object?["context"] as? [String: Any] {
+                    self.memoryLoaded = true
+                    self.entries = entries
+                    if command == "save" { self.alias = ""; self.preference = "" }
+                    let app = context["app"] as? String
+                    let level = (context["volume"] as? Int).map { "Volume \($0)%" }
+                    self.recent = [app, level].compactMap { $0 }.joined(separator: " · ")
+                } else {
+                    self.error = true
+                    self.message = object?["error"] as? String ?? "Could not load memory."
+                }
+            }
+        }
     }
 
     func request(_ kind: String, voice: Bool = false) {
@@ -153,7 +195,16 @@ struct CommandView: View {
                 Text("Command").tag("command")
                 Text("UI control").tag("ui")
                 Text("Verify with Mirage").tag("visual")
+                Text("Memory").tag("memory")
             }.pickerStyle(.segmented).labelsHidden().disabled(session.busy || session.ready)
+            .onChange(of: session.mode) { _, mode in
+                session.clear()
+                if mode == "memory" { session.alias = ""; session.preference = ""; session.memory() }
+                else { editing = true }
+            }
+            if session.mode == "memory" {
+                MemoryView(session: session)
+            } else {
             HStack {
                 TextField(session.mode == "command" ? "Open Safari" : "Click the Save button", text: $session.text)
                     .font(.system(size: 17)).textFieldStyle(.plain).focused($editing)
@@ -186,8 +237,9 @@ struct CommandView: View {
                         .disabled(session.busy || session.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
             }
-        }.padding(20).frame(width: 510, height: session.ready || !session.message.isEmpty ? 440 : 208)
-        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in editing = !session.ready }
+            }
+        }.padding(20).frame(width: 510, height: session.mode == "memory" || session.ready || !session.message.isEmpty ? 440 : 208)
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in editing = !session.ready && session.mode != "memory" }
     }
 }
 
@@ -277,8 +329,22 @@ final class Delegate: NSObject, NSApplicationDelegate {
             print("Preview test failed: " + session.message)
             exit(1)
         }
+        session.clear()
+        session.mode = "memory"
+        checkMemory(100)
+    }
+
+    private func checkMemory(_ attempts: Int) {
+        if !session.memoryLoaded && attempts > 0 {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { self.checkMemory(attempts - 1) }
+            return
+        }
+        guard session.memoryLoaded, !session.error, !session.ready else {
+            print("Memory tab failed: " + session.message)
+            exit(1)
+        }
         session.dismiss()
-        print("Menu, global shortcut dispatch, panel, local inference and discard passed.")
+        print("Menu, shortcut, panel, local inference, discard and memory tab passed.")
         NSApp.terminate(nil)
     }
 

@@ -25,6 +25,15 @@ enum Request {
     Execute {
         pid: i32,
     },
+    Memory,
+    Save {
+        name: String,
+        value: String,
+    },
+    Forget {
+        name: String,
+    },
+    Reset,
     Cancel,
 }
 
@@ -38,6 +47,16 @@ impl Session {
         let previous = self.pending.take();
         match request {
             Request::Cancel => Ok(json!({})),
+            Request::Memory | Request::Save { .. } | Request::Forget { .. } | Request::Reset => {
+                let store = crate::memory::Store::local()?;
+                match request {
+                    Request::Save { name, value } => store.save(&name, &value)?,
+                    Request::Forget { name } => store.forget(&name)?,
+                    Request::Reset => self.engine.context = Default::default(),
+                    _ => {}
+                }
+                Ok(json!({"preferences":store.list()?,"context":self.engine.context.current()}))
+            }
             Request::Execute { pid } => {
                 let (target, action) = previous.ok_or("No preview to execute.")?;
                 if pid != target {

@@ -317,3 +317,8 @@ targets. Previews never update them.
 
 These references also work with English voice input. A new one-shot CLI
 process has no session context. Every follow-up still needs its own approval.
+
+Open **Memory** in the menu panel to view session targets, reset context,
+or add, change and delete preferences. Use the refresh button to pick up CLI
+changes while that tab is open. The app reads saved values again on each
+request. Changing tabs discards any pending preview.
