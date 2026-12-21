@@ -35,6 +35,7 @@ final class Session: ObservableObject {
     @Published var history = UserDefaults.standard.stringArray(forKey: "sezi.history") ?? [] {
         didSet { UserDefaults.standard.set(history, forKey: "sezi.history") }
     }
+    var testing = false
     private var actionNames = ""
     @Published var category = "preferences"
     @Published var library: [String: [String:String]] = [:]
@@ -216,7 +217,7 @@ final class Session: ObservableObject {
                 }
                 self.finish(result)
                 // Never read the clipboard, field values or arbitrary screen text aloud.
-                if executing && !self.error && self.keepHistory {
+                if executing && !self.testing && !self.error && self.keepHistory {
                     let date = Date().formatted(date: .abbreviated, time: .shortened)
                     self.history = [date + "  ·  " + self.actionNames] + Array(self.history.prefix(49))
                 }
@@ -370,7 +371,13 @@ final class Delegate: NSObject, NSApplicationDelegate {
         menu.addItem(.separator())
         menu.addItem(withTitle:"Quit Sezi", action:#selector(NSApplication.terminate(_:)), keyEquivalent:"q")
         item.menu = menu
+        if CommandLine.arguments.contains("--workflow-test") {
+            session.testing = true
+            DispatchQueue.main.async { WorkflowTest(self.session).start() }
+        }
         if CommandLine.arguments.contains("--smoke-test") {
+            session.testing = true
+            session.spokenFeedback = false
             DispatchQueue.main.async {
                 var stopped = false
                 guard self.shortcut.armEscape({ stopped = true }),
