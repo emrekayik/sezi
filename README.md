@@ -9,7 +9,16 @@ all targets first and rejects missing or ambiguous installations.
 
 ## Menu bar app
 
-On macOS with Xcode, Rust and uv installed, build and open a local app bundle.
+On macOS with Xcode, Rust and uv installed, choose a code signing identity
+once per checkout. Use the 40-character fingerprint of your Apple Development
+certificate from the first command. Git stores this choice locally.
+
+```sh
+security find-identity -v -p codesigning
+git config --local sezi.signingIdentity YOUR_CERTIFICATE_FINGERPRINT
+```
+
+Build and open the app with the same identity for subsequent updates.
 
 ```sh
 ./setup-needle.sh --voice --vision
@@ -59,9 +68,16 @@ commands may require separate permissions for the terminal.
 The **Try** shortcuts fill the input without running anything. Press Return
 to preview. Choose **Discard** to edit or **Run actions** to confirm.
 
-Use **Quit Sezi** from the status menu to exit. The app is ad hoc signed for
-local use. Its resources include the cached engine and installed models.
-Rebuild after model or source changes. macOS may ask for permissions again.
+Use **Quit Sezi** from the status menu to exit. The bundle includes the
+cached engine and installed models. Keep the bundle identifier, signing
+identity and install location consistent. Switching from an ad hoc build
+may require a fresh grant in Privacy & Security. If the configured identity
+is unavailable, the build stops before replacing the existing app.
+
+For a disposable test without a certificate, use
+`SEZI_SIGN_IDENTITY=- SEZI_APP_PATH="$PWD/target/adhoc/Sezi.app" ./macos/build.sh`.
+Ad hoc builds can lose privacy permissions on every update. A specific
+fingerprint in `SEZI_SIGN_IDENTITY` overrides the local Git setting.
 Run `target/Sezi.app/Contents/MacOS/Sezi --smoke-test` with Sezi closed to
 test shortcut dispatch, the panel and preview without executing the sample actions.
 Enable a free shortcut before running this test.
