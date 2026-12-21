@@ -1,0 +1,128 @@
+//! One local completion per CLI process. Cactus keeps process-global model state.
+use libloading::Library;
+use serde::Deserialize;
+use sezi::{Action, Plan};
+use std::{
+    ffi::{CStr, CString, c_char, c_int},
+    fs,
+    path::Path,
+    ptr::null,
+};
+
+#[derive(Deserialize)]
+struct Response {
+    success: bool,
+    #[serde(rename = "type")]
+    kind: String,
+    function_calls: Vec<Action>,
+    suppressed_calls: Vec<serde_json::Value>,
+    validation: Option<Validation>,
+}
+
+#[derive(Deserialize)]
+struct Validation {
+    ungrounded: Vec<serde_json::Value>,
+    negation: bool,
+}
+
+fn decode(bytes: &[u8]) -> Result<Plan, String> {
+    let response: Response =
+        serde_json::from_slice(bytes).map_err(|e| format!("Invalid Needle response: {e}"))?;
+    if !response.success || response.kind != "call" || response.function_calls.is_empty() {
+        return Err("Needle found no supported action.".into());
+    }
+    let validation = response
+        .validation
+        .ok_or("Missing Needle validation data.")?;
+    if validation.negation
+        || !validation.ungrounded.is_empty()
+        || !response.suppressed_calls.is_empty()
+    {
+        return Err("Needle flagged an uncertain or suppressed action. Please rephrase.".into());
+    }
+    Plan::validate(response.function_calls)
+}
+
+pub fn plan(prompt: &str) -> Result<Plan, String> {
+    if prompt.trim().is_empty() || prompt.len() > 4096 {
+        return Err("Enter an English prompt of 1 to 4096 bytes.".into());
+    }
+    let prompt = CString::new(prompt).map_err(|_| "Invalid prompt")?;
+    let tools = CString::new(include_str!("tools.json")).expect("static JSON contains no NUL");
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join(".cactus");
+    let weights = fs::read(dir.join("needle3.cact"))
+        .map_err(|e| format!("Cannot read Needle 3 weights. Run ./setup-needle.sh. {e}"))?;
+    let mut buffer = vec![0u8; 65536];
+
+    // SAFETY: Signatures match the Cactus 4.2.2 C ABI pinned by setup-needle.sh.
+    // All input storage and the library outlive completion. No audio or index is supplied.
+    // The CLI calls this once, on its main thread, before any action can run.
+    unsafe {
+        let lib = Library::new(dir.join("engine"))
+            .map_err(|e| format!("Cannot load Cactus. Run ./setup-needle.sh. {e}"))?;
+        type Load = unsafe extern "C" fn(*const u8, u64) -> c_int;
+        type Init = unsafe extern "C" fn(*const c_char, *const c_char, *const c_char) -> c_int;
+        type Complete =
+            unsafe extern "C" fn(*const c_char, *const f32, c_int, c_int, *mut u8, c_int) -> c_int;
+        let incompatible = |e| format!("Incompatible Cactus engine: {e}");
+        let load = lib.get::<Load>(b"cactus_load").map_err(incompatible)?;
+        let init = lib.get::<Init>(b"cactus_init").map_err(incompatible)?;
+        let complete = lib
+            .get::<Complete>(b"cactus_complete")
+            .map_err(incompatible)?;
+        if load(weights.as_ptr(), weights.len() as u64) < 0 {
+            return Err("Cactus could not load Needle 3.".into());
+        }
+        if init(c"".as_ptr(), tools.as_ptr(), null()) < 0 {
+            return Err("Cactus could not initialize the tools.".into());
+        }
+        if complete(
+            prompt.as_ptr(),
+            null(),
+            0,
+            512,
+            buffer.as_mut_ptr(),
+            buffer.len() as c_int,
+        ) < 0
+        {
+            return Err("Needle inference failed.".into());
+        }
+    }
+    decode(
+        CStr::from_bytes_until_nul(&buffer)
+            .map_err(|_| "Truncated Cactus response.")?
+            .to_bytes(),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn only_accept_validated_calls() {
+        let valid = json!({"success":true,"type":"call","function_calls":[{"name":"set_volume","arguments":{"percent":40}}],
+            "validation":{"negation":false,"ungrounded":[]},"suppressed_calls":[]});
+        let parse = |value: &serde_json::Value| decode(value.to_string().as_bytes());
+        assert_eq!(
+            parse(&valid).unwrap(),
+            Plan::from_json(r#"{"tool_calls":[{"name":"set_volume","arguments":{"percent":40}}]}"#)
+                .unwrap()
+        );
+        for (path, value) in [
+            ("/validation", json!(null)),
+            ("/validation/negation", json!(true)),
+            ("/validation/ungrounded", json!(["percent"])),
+            ("/suppressed_calls", json!([{}])),
+            ("/function_calls/0/arguments/percent", json!(101)),
+            ("/function_calls/0/name", json!("shell")),
+            ("/success", json!(false)),
+            ("/type", json!("answer")),
+        ] {
+            let mut bad = valid.clone();
+            *bad.pointer_mut(path).unwrap() = value;
+            assert!(parse(&bad).is_err(), "{path}");
+        }
+    }
+}

@@ -1,0 +1,20 @@
+[
+  {
+    "name": "open_application",
+    "description": "Launch a macOS application by name.",
+    "parameters": {
+      "type": "object",
+      "properties": {"name": {"type": "string", "enum": ["Safari", "Chrome", "Finder", "Spotify", "Notes", "Music", "Calculator"]}},
+      "required": ["name"]
+    }
+  },
+  {
+    "name": "set_volume",
+    "description": "Set the system output volume to an absolute percentage.",
+    "parameters": {
+      "type": "object",
+      "properties": {"percent": {"type": "integer", "minimum": 0, "maximum": 100}},
+      "required": ["percent"]
+    }
+  }
+]

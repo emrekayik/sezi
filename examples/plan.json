@@ -1,0 +1,6 @@
+{
+  "tool_calls": [
+    {"name": "open_application", "arguments": {"name": "Safari"}},
+    {"name": "set_volume", "arguments": {"percent": 40}}
+  ]
+}
