@@ -194,6 +194,10 @@ struct CommandView: View {
 final class Delegate: NSObject, NSApplicationDelegate {
     let session: Session
     var item: NSStatusItem!
+    private var shortcut: HotKey!
+    private let choices = NSMenu()
+    private let shortcutItem = NSMenuItem(title: "Shortcut", action: nil, keyEquivalent: "")
+    private let preference = "sezi.shortcut"
     init(_ submit: @escaping Submit) { session = Session(submit) }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -215,17 +219,52 @@ final class Delegate: NSObject, NSApplicationDelegate {
         let menu = NSMenu()
         let open = menu.addItem(withTitle:"Open Sezi…", action:#selector(showPanel), keyEquivalent:"")
         open.target = self
+        shortcut = HotKey { [weak self] in
+            guard let self, !self.session.busy else { return }
+            if self.session.panel.isKeyWindow { self.session.dismiss() }
+            else { self.showPanel() }
+        }
+        for choice in HotKey.Choice.allCases {
+            let option = choices.addItem(withTitle: choice.label, action: #selector(changeShortcut(_:)), keyEquivalent: "")
+            option.tag = choice.rawValue
+            option.target = self
+        }
+        menu.addItem(shortcutItem)
+        shortcutItem.submenu = choices
+        let saved = HotKey.Choice(rawValue: UserDefaults.standard.integer(forKey: preference)) ?? .controlOption
+        configure(saved, save: false)
         menu.addItem(.separator())
         menu.addItem(withTitle:"Quit Sezi", action:#selector(NSApplication.terminate(_:)), keyEquivalent:"q")
         item.menu = menu
         if CommandLine.arguments.contains("--smoke-test") {
             DispatchQueue.main.async {
-                self.showPanel()
+                guard self.shortcut.testDispatch(), self.session.panel.isVisible else {
+                    print("Global shortcut registration or event dispatch failed.")
+                    exit(1)
+                }
                 self.session.text = "Open Safari and set the volume to 40 percent"
                 self.session.request("preview")
                 self.checkPreview(100)
             }
         }
+    }
+
+    @objc private func changeShortcut(_ sender: NSMenuItem) {
+        if let choice = HotKey.Choice(rawValue: sender.tag) { configure(choice, save: true) }
+    }
+
+    private func configure(_ choice: HotKey.Choice, save: Bool) {
+        let success = shortcut.select(choice)
+        if save && success { UserDefaults.standard.set(choice.rawValue, forKey: preference) }
+        shortcutItem.title = success ? "Shortcut  " + choice.label : choice.label + " unavailable — choose another"
+        for option in choices.items {
+            option.state = option.tag == shortcut.selected.rawValue ? .on : .off
+        }
+        item.button?.toolTip = success ? "Sezi · " + choice.label : "Sezi · Shortcut unavailable"
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        _ = shortcut.select(.off)
     }
 
     private func checkPreview(_ attempts: Int) {
@@ -239,7 +278,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
             exit(1)
         }
         session.dismiss()
-        print("Menu, panel, local inference and discard passed.")
+        print("Menu, global shortcut dispatch, panel, local inference and discard passed.")
         NSApp.terminate(nil)
     }
 

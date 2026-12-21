@@ -17,7 +17,13 @@ On macOS with Xcode, Rust and uv installed, build and open a local app bundle.
 open target/Sezi.app
 ```
 
-Click the waveform icon in the menu bar and choose **Open Sezi**. The panel
+Press **Control–Option–Space** from another app or click the waveform icon and
+choose **Open Sezi**. Press the shortcut again to dismiss the focused panel.
+The **Shortcut** submenu offers Control–Shift–Space and Off. Sezi remembers
+the selection and flags registration conflicts in the menu. The shortcut
+registers one combination without monitoring other keystrokes.
+
+The panel
 shows the previously active app. Enter an English request and click **Preview**.
 Review the target and every action. **Run actions** executes the preview once.
 **Discard** clears it. Escape dismisses the panel.
@@ -32,7 +38,8 @@ Use **Quit Sezi** from the status menu to exit. The app is ad hoc signed for
 local use. Its resources include the cached engine and installed models.
 Rebuild after model or source changes. macOS may ask for permissions again.
 Run `target/Sezi.app/Contents/MacOS/Sezi --smoke-test` with Sezi closed to
-test the menu and preview without executing the sample actions.
+test shortcut dispatch, the panel and preview without executing the sample actions.
+Enable a free shortcut before running this test.
 
 ## Try Needle 3
 
