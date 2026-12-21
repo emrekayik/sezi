@@ -246,6 +246,8 @@ pub fn arrange(pid: i32, layout: &str) -> Result<(), String> {
     match apply(pid, layout.as_ptr()) {
         0 => Ok(()),
         2 => Err("No previous layout for this window.".into()),
+        3 => Err("Window focus changed before the layout could be verified.".into()),
+        4 => Err("The window did not reach the requested layout. Check its size limits.".into()),
         _ => Err(
             "Cannot arrange the active window. Check Accessibility and window size limits.".into(),
         ),

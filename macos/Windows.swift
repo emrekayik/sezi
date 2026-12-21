@@ -22,7 +22,8 @@ func windowFrame(_ layout: String, _ current: CGRect, _ area: CGRect) -> CGRect?
 @_cdecl("sezi_window")
 public func arrange(_ pid: Int32, _ command: UnsafePointer<CChar>) -> Int32 {
     let layout = String(cString: command)
-    return DispatchQueue.main.sync {
+    var verify: (() -> Int32)?
+    let result: Int32 = DispatchQueue.main.sync {
         guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
               let primary = NSScreen.screens.first else { return 1 }
         let app = AXUIElementCreateApplication(pid)
@@ -56,6 +57,29 @@ public func arrange(_ pid: Int32, _ command: UnsafePointer<CChar>) -> Int32 {
         if layout != "center" && AXUIElementSetAttributeValue(win, kAXSizeAttribute as CFString, size) != .success { return 1 }
         previousWindow = (win, current)
         guard AXUIElementSetAttributeValue(win, kAXPositionAttribute as CFString, position) == .success else { return 1 }
+        verify = {
+            var focused: CFTypeRef?
+            guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
+                  AXUIElementCopyAttributeValue(app, kAXFocusedWindowAttribute as CFString, &focused) == .success,
+                  let focused, CFEqual(focused, win) else { return 3 }
+            var observed = CGRect.zero
+            guard read(kAXPositionAttribute, .cgPoint, &observed.origin),
+                  read(kAXSizeAttribute, .cgSize, &observed.size) else { return 4 }
+            return matchesFrame(observed, goal) ? 0 : 4
+        }
         return 0
     }
+    guard result == 0, let verify else { return result }
+    // Wait on the worker while AppKit finishes resizing. Never replay the writes.
+    for attempt in 0..<8 {
+        if attempt > 0 { Thread.sleep(forTimeInterval: 0.075) }
+        let state = DispatchQueue.main.sync(execute: verify)
+        if state != 4 { return state }
+    }
+    return 4
+}
+
+func matchesFrame(_ actual: CGRect, _ goal: CGRect) -> Bool {
+    abs(actual.minX - goal.minX) <= 2 && abs(actual.minY - goal.minY) <= 2 &&
+    abs(actual.width - goal.width) <= 2 && abs(actual.height - goal.height) <= 2
 }

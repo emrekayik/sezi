@@ -22,7 +22,9 @@ final class WorkflowTest: NSObject {
 
     func start() {
         let next = TestButton(title: "Next", target: self, action: #selector(clicked(_:)))
-        next.frame = NSRect(x: 100, y: 100, width: 160, height: 36)
+        next.bezelStyle = .regularSquare
+        next.font = .systemFont(ofSize: 26, weight: .medium)
+        next.frame = NSRect(x: 100, y: 90, width: 160, height: 58)
         window.contentView?.addSubview(next)
         window.title = "Sezi automatic test · No input needed"
         let status = NSTextField(labelWithString: "Testing window controls… Please wait.")
@@ -43,6 +45,7 @@ final class WorkflowTest: NSObject {
         initial = window.frame
         session.target = NSRunningApplication.current
         session.spokenFeedback = false
+        session.mirage = CommandLine.arguments.contains("--verify-mirage")
         session.text = "Move the window to the left half then click the Next button then click the Done button then restore the window"
         session.request("preview")
         poll(200, executing: false)
@@ -53,8 +56,10 @@ final class WorkflowTest: NSObject {
         clicks += 1
         resized = window.frame != initial
         if clicks == 1 {
+            sender.isEnabled = false
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.55) {
                 sender.title = "Done"
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { sender.isEnabled = true }
             }
         }
     }
@@ -88,7 +93,9 @@ final class WorkflowTest: NSObject {
            layout = restore
         Press Escape to stop between steps.
         """
-        guard session.ready, session.message == allowed else {
+        let expected = session.mirage ? allowed.replacingOccurrences(of: "Press Escape",
+            with: "Verify named controls with Mirage during execution.\nPress Escape") : allowed
+        guard session.ready, session.message == expected else {
             print("Unrecognized preview. Test stopped before execution.", session.message)
             exit(1)
         }
