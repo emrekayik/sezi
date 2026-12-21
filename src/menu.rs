@@ -18,6 +18,9 @@ pub fn contents() -> Option<PathBuf> {
 #[derive(Deserialize)]
 #[serde(tag = "command", rename_all = "lowercase", deny_unknown_fields)]
 enum Request {
+    Speech {
+        samples: Vec<i16>,
+    },
     Preview {
         pid: i32,
         voice: bool,
@@ -55,8 +58,23 @@ struct Session {
 
 impl Session {
     fn handle(&mut self, request: Request) -> Result<Value, String> {
+        if let Request::Speech { samples } = request {
+            if !(1..=240000).contains(&samples.len()) {
+                return Err("Invalid microphone buffer.".into());
+            }
+            let audio = samples
+                .iter()
+                .map(|v| *v as f32 / 32768.)
+                .collect::<Vec<_>>();
+            return match self.engine.transcribe(&audio) {
+                Ok(text) => Ok(json!({"text":text})),
+                Err(e) if e == "Whistle detected no speech." => Ok(json!({"text":""})),
+                Err(e) => Err(e),
+            };
+        }
         let previous = self.pending.take();
         match request {
+            Request::Speech { .. } => unreachable!(),
             Request::Cancel => Ok(json!({})),
             Request::Memory | Request::Save { .. } | Request::Forget { .. } | Request::Reset => {
                 let store = crate::memory::Store::local()?;

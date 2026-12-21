@@ -13,6 +13,7 @@ private func receive(_ ptr: UnsafePointer<CChar>) { response = String(cString: p
 final class Session: ObservableObject {
     let submit: Submit
     let activity = Activity()
+    let listener = Listener()
     private var pointer = false
     var armEscape: () -> Bool = { false }
     var disarmEscape: () -> Void = {}
@@ -80,7 +81,22 @@ final class Session: ObservableObject {
         worker.async { send("{\"command\":\"cancel\"}", receive) }
     }
 
+    func decodeSpeech(_ samples: [Int16], completion: @escaping (String?) -> Void) {
+        let send = submit
+        worker.async {
+            var result: String?
+            if let data = try? JSONSerialization.data(withJSONObject: ["command":"speech","samples":samples] as [String:Any]) {
+                response = ""
+                String(decoding: data, as: UTF8.self).withCString { send($0, receive) }
+                result = (try? JSONSerialization.jsonObject(with: Data(response.utf8)) as? [String:Any])?["text"] as? String
+            }
+            let text = result
+            DispatchQueue.main.async { completion(text) }
+        }
+    }
+
     func dismiss() {
+        if listener.mode == .hold { listener.stop() }
         clear()
         panel.orderOut(nil)
         if NSApp.isActive { target?.activate() }
@@ -286,6 +302,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         item.button?.image = NSImage(systemSymbolName:"waveform.circle", accessibilityDescription:"Sezi")
         item.button?.toolTip = "Sezi"
+        session.listener.session = session
         let menu = NSMenu()
         menu.addItem(withTitle: "Sezi " + buildLabel, action: nil, keyEquivalent: "")
         menu.addItem(.separator())
@@ -293,6 +310,12 @@ final class Delegate: NSObject, NSApplicationDelegate {
         open.target = self
         let permissions = menu.addItem(withTitle: "Permissions…", action: #selector(showPermissions), keyEquivalent: "")
         permissions.target = self
+        let wake = menu.addItem(withTitle: "Listen for Hey Sezi", action: #selector(toggleWake), keyEquivalent: "")
+        wake.target = self
+        session.listener.changed = { [weak self] mode in
+            wake.state = mode == .wake ? .on : .off
+            self?.item.button?.title = mode == nil ? "" : " Listening"
+        }
         shortcut = HotKey { [weak self] in
             guard let self, !self.session.busy else { return }
             if self.session.panel.isKeyWindow { self.session.dismiss() }
@@ -351,6 +374,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        session.listener.stop()
         shortcut.disarmEscape()
         _ = shortcut.select(.off)
     }
@@ -404,6 +428,12 @@ final class Delegate: NSObject, NSApplicationDelegate {
     }
 
     private func checkPermissions() {
+        guard Listener.wakePhrase("Hey, Sezi!"), !Listener.wakePhrase("Don't say hey Sezi"),
+              Listener.samples(Data([1,0,255,255,0])) == [1,-1],
+              windowFrame("right", .zero, CGRect(x: 0, y: 0, width: 1200, height: 800))?.minX == 600 else {
+            print("Audio and window checks failed.")
+            exit(1)
+        }
         let links = Permission.allCases.map { $0.settingsURL }
         guard session.mode == "permissions", session.panel.isVisible,
               session.panel.level == .normal, !session.ready,
@@ -420,6 +450,10 @@ final class Delegate: NSObject, NSApplicationDelegate {
         NSApp.terminate(nil)
     }
 
+    @objc func toggleWake() {
+        if session.listener.mode != nil { session.listener.stop() }
+        else { session.listener.start(.wake) }
+    }
     @objc func showPermissions() { session.open(mode: "permissions") }
     @objc func showPanel() { session.open() }
 }

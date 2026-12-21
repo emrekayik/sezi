@@ -247,7 +247,6 @@ impl Engine {
         if text.is_empty() {
             return Err("Whistle detected no speech.".into());
         }
-        eprintln!("Transcript: {text:?}");
         Ok(text.to_owned())
     }
 

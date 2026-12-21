@@ -173,7 +173,7 @@ struct CommandView: View {
                 .toggleStyle(.checkbox).disabled(locked)
                 .help("Check the target control’s label on screen before preview and execution. Requires Screen Recording.")
             if !session.ready {
-                Label("On-device AI", systemImage: "cpu").font(.callout).foregroundStyle(.secondary)
+                HoldToTalk(listener: session.listener).disabled(session.busy)
             }
             Spacer()
             if session.ready {
