@@ -17,5 +17,36 @@
         "direction"
       ]
     }
+  },
+  {
+    "name": "find_youtube_video",
+    "description": "Scroll down until a YouTube video about the requested topic is visible.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "topic": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "topic"
+      ]
+    },
+    "triggers": [
+      "until",
+      "find a video"
+    ]
+  },
+  {
+    "name": "play_random_video",
+    "description": "Play a random visible video on YouTube.",
+    "parameters": {
+      "type": "object",
+      "properties": {},
+      "required": []
+    },
+    "triggers": [
+      "random video"
+    ]
   }
 ]

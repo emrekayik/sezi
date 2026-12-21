@@ -250,7 +250,13 @@ impl Engine {
         let words = lower.trim().trim_start_matches("please ");
         let tools = if ui {
             Tools::Ui
-        } else if words.starts_with("scroll ") {
+        } else if words.starts_with("scroll ")
+            || words.starts_with("find a video")
+            || (["play ", "pick ", "select ", "choose "]
+                .iter()
+                .any(|v| words.starts_with(v))
+                && (words.contains("random video") || words.contains("random youtube video")))
+        {
             Tools::Mouse
         } else {
             Tools::Desktop
@@ -311,6 +317,36 @@ impl Engine {
                 .map_err(|_| "Truncated Cactus response.")?
                 .to_bytes(),
         )?;
+        #[cfg(target_os = "macos")]
+        if self.active_tools == Tools::Mouse {
+            use crate::ax::pointer::{Direction, Task};
+            let Intent::Pointer(plan) = &intent else {
+                return Err("No matching pointer action.".into());
+            };
+            let grounded = match &plan.tool_calls[0] {
+                Task::Scroll { direction } => {
+                    !words.contains("until")
+                        && !words.contains("random")
+                        && words.starts_with(match direction {
+                            Direction::Down => "scroll down",
+                            Direction::Up => "scroll up",
+                        })
+                }
+                Task::FindYoutubeVideo { topic } => {
+                    words.contains("video") && words.contains(&topic.to_ascii_lowercase())
+                }
+                Task::PlayRandomVideo {} => {
+                    (words.contains("random video") || words.contains("random youtube video"))
+                        && !words.contains("until")
+                }
+                _ => false,
+            };
+            if !grounded {
+                return Err(
+                    "The pointer action did not match the request. Please rephrase.".into(),
+                );
+            }
+        }
         if ui && !matches!(intent, Intent::Control(_)) {
             return Err("Expected an interface action.".into());
         }

@@ -338,3 +338,21 @@ Coordinates are global macOS screen points. Drag endpoints must be inside
 the same focused window. Review coordinates carefully before `/run`.
 Hold Escape to interrupt scrolling or dragging. Stopping a drag releases
 the button at its current position. Pointer actions run one at a time.
+
+### YouTube
+
+Open YouTube in the foreground, with the page visible at the center of the
+window. Press Control–Option–Space, use **Command**, then review the preview
+before choosing **Run actions**. Try typing or speaking either request.
+
+- **Play a random video on YouTube** chooses one distinct visible watch link,
+  excluding the current video. Sezi checks the link again before clicking
+  once and checks the resulting URL. Browser settings may prevent playback.
+- **Scroll down until you find a video about Rust** checks accessible titles
+  for the topic and returns a title and link without clicking. Discovery
+  has a 30-second budget and stops after at most eight downward scrolls.
+
+The browser must expose the page and link URLs through Accessibility.
+Sezi scans up to 1,500 nodes per view and skips Shorts, redirects and
+covered links. A missing accessible title can prevent a match. Sezi stops
+if it detects a page or window change. Hold Escape to cancel.

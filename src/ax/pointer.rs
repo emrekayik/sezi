@@ -1,4 +1,5 @@
 //! Core Graphics events in global screen points. Check window ownership before posting.
+mod youtube;
 use super::*;
 use core_foundation::base::CFTypeRef;
 use serde::Deserialize;
@@ -29,6 +30,10 @@ pub enum Gesture {
     deny_unknown_fields
 )]
 pub enum Task {
+    FindYoutubeVideo {
+        topic: String,
+    },
+    PlayRandomVideo {},
     Scroll {
         direction: Direction,
     },
@@ -55,6 +60,13 @@ impl PointerPlan {
     pub fn validate(&self) -> Result<(), String> {
         let valid = |x: i32, y: i32| x.unsigned_abs() <= 100000 && y.unsigned_abs() <= 100000;
         match &self.tool_calls[0] {
+            Task::FindYoutubeVideo { topic }
+                if topic.trim().is_empty()
+                    || topic.len() > 160
+                    || topic.chars().any(char::is_control) =>
+            {
+                Err("Expected a short video topic.".into())
+            }
             Task::Mouse { x, y, .. } if !valid(*x, *y) => Err("Invalid screen coordinates.".into()),
             Task::Drag { x, y, to_x, to_y } if !valid(*x, *y) || !valid(*to_x, *to_y) => {
                 Err("Invalid drag coordinates.".into())
@@ -71,6 +83,10 @@ impl PointerPlan {
         }
         let target = Target::current(pid)?;
         match self.tool_calls.into_iter().next().unwrap() {
+            Task::FindYoutubeVideo { topic } => {
+                return target.youtube(Some(&topic)).map(|s| vec![s]);
+            }
+            Task::PlayRandomVideo {} => return target.youtube(None).map(|s| vec![s]),
             Task::Scroll { direction } => target.scroll(direction)?,
             Task::Mouse { gesture, x, y } => target.gesture(gesture, Point::new(x, y))?,
             Task::Drag { x, y, to_x, to_y } => {
@@ -202,20 +218,26 @@ impl Target {
             }
             Element(CFType::wrap_under_create_rule(raw.cast()))
         };
-        if hit.pid()? != self.pid
-            || (hit != self.window && hit.child("AXWindow").as_ref() != Some(&self.window))
-        {
+        if hit != self.window && hit.child("AXWindow").as_ref() != Some(&self.window) {
             return Err("Pointer target outside the active window.".into());
         }
         Ok(hit)
     }
     fn scroll(&self, direction: Direction) -> Result<(), String> {
+        let (p, h) = self.center()?;
+        self.hit(p)?;
+        self.wheel(direction, p, h)
+    }
+    fn center(&self) -> Result<(Point, f64), String> {
         let [x, y, w, h] = frame(&self.window).ok_or("Cannot locate window.")?;
         let p = Point {
             x: x + w * 0.55,
             y: y + h * 0.55,
         };
-        self.hit(p)?;
+        Ok((p, h))
+    }
+    fn wheel(&self, direction: Direction, p: Point, h: f64) -> Result<(), String> {
+        check_stop()?;
         let delta = (h * 0.6).clamp(100., 750.) as i32;
         let amount = if direction == Direction::Down {
             -delta
