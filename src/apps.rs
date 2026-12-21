@@ -26,13 +26,13 @@ impl Apps {
             return;
         };
         for entry in entries.flatten() {
-            if !entry.file_type().is_ok_and(|t| t.is_dir()) {
-                continue;
-            }
             let path = entry.path();
             if path.extension().is_some_and(|ext| ext == "app") {
                 self.add(path);
-            } else if depth > 0 && !entry.file_name().to_string_lossy().starts_with('.') {
+            } else if depth > 0
+                && entry.file_type().is_ok_and(|t| t.is_dir())
+                && !entry.file_name().to_string_lossy().starts_with('.')
+            {
                 self.scan(&path, depth - 1);
             }
         }
