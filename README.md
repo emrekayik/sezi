@@ -169,14 +169,16 @@ In the menu app, separate steps with **then** or a line break. You can combine u
 
 **What happens during a run**
 
-- Sezi follows the approved sequence. It resolves named controls from the live window as each step begins. If a control is slow to appear, Sezi retries the lookup up to ten times. It never retries a failed click.
+- Sezi follows the approved sequence. Each named control lookup stays in the window where that step began. Sezi checks up to ten times for a missing or disabled target. An ambiguous match, incomplete scan, or change of target window stops the lookup immediately.
+- After opening an app, Sezi waits for its bundle to come to the foreground. After focusing a field, it checks focus without reading the contents. Window layouts must match the requested position and size within two points. A successful button press means macOS accepted it. Sezi does not infer that a save, upload, or other task finished.
+- Only observations repeat. If a step fails, inspect the current state before previewing the remaining steps. Sezi never automatically resends a click or field edit.
 - A search for a button or link can scroll down up to eight times. Finding a control alone does not press it. Missing labels, ambiguous matches, and incomplete scans can block actions.
-- The floating panel shows progress and elapsed time. Press **Escape** to stop between steps or interrupt an action that supports cancellation. Sezi checks a 60-second budget between steps and observations. A system operation already in progress may finish later.
+- The floating panel shows the current phase (Finding, Waiting, Running, or Checking), step number, and elapsed time. Press **Escape** to stop between steps or interrupt an action that supports cancellation. Sezi checks a 60-second budget between steps and observations. A system operation already in progress may finish later.
 - Earlier changes remain in effect if a later step fails. Raw typing and keyboard shortcuts such as `Press Return` are excluded from multi-step workflows. Use a named control instead.
 
 ### Visual verification
 
-Enable **Verify UI with Mirage** to check the visible label of a named control. For a single control, Sezi hides the panel, captures the control’s bounds, and checks the label before preview and again before execution. For workflows, Sezi verifies named controls as their steps run. The progress overlay stays hidden while Mirage verification is enabled.
+Enable **Verify UI with Mirage** to check the visible label of a named control. For a single control, Sezi hides the panel, captures the control’s bounds, and checks the label before preview and again before execution. During workflows, Sezi checks that the control or a child owns its center point before and after recognizing the label. It can make up to three observations while a label renders or an obstruction clears. A moved target or a lost foreground app stops execution. The progress overlay stays hidden while Mirage verification is enabled.
 
 A failed check stops the action. Icon-only buttons and fields with labels outside their bounds may fail verification. OCR output never supplies an instruction or click coordinate. Desktop and pointer commands skip this check.
 
@@ -402,8 +404,10 @@ target/model-test-check
 Quit Sezi first. Enable an available global shortcut for the smoke test and grant Accessibility for the workflow test.
 
 ```sh
-target/Sezi.app/Contents/MacOS/Sezi --smoke-test
-target/Sezi.app/Contents/MacOS/Sezi --workflow-test
+open -W target/Sezi.app --args --smoke-test
+open -W target/Sezi.app --args --workflow-test
+open -W target/Sezi.app --args --workflow-test --verify-mirage
+open -W target/Sezi.app --args --workflow-test --mismatch-test
 ```
 
-The smoke test checks the menu, shortcut, previews, memory, and permissions without executing the sample plans. The workflow test opens a temporary window, tiles it, presses two test controls in sequence, and restores the window. Leave the test window focused until the check finishes.
+The smoke test checks the menu, shortcut, previews, memory, and permissions without executing the sample plans. The workflow test opens a temporary window, tiles it, presses two test controls in sequence, and restores the window. Leave the test window focused until the check finishes. The last two checks require Mirage and Screen Recording. The mismatch test deliberately displays a different label and passes only if Sezi stops before clicking. Use `open -W --stdout "$PWD/target/test.log"` in place of `open -W` to capture the app’s output in a local log.
