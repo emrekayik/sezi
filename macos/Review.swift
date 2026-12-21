@@ -24,10 +24,12 @@ struct Review {
         for name in names {
             let reason: String
             switch name {
-            case "open_application", "list_applications", "set_volume", "mute_volume", "unmute_volume",
+            case "wait", "open_application", "list_applications", "set_volume", "mute_volume", "unmute_volume",
                  "get_active_window", "focus_field", "arrange_window", "scroll", "find_control",
                  "find_youtube_video", "browser_navigation":
                 continue
+            case "mcp_call": reason = "Start a local MCP server and call a tool"
+            case "mcp_inspect": reason = "Start a local MCP server to list its tools"
             case "quit_application", "close_application": reason = "Quit an application"
             case "get_clipboard": reason = "Read the clipboard"
             case "take_screenshot": reason = "Capture the screen"

@@ -17,6 +17,14 @@ final class Session: ObservableObject {
     let usage = UsageMonitor()
     let listener = Listener()
     let models = ModelStore()
+    @Published var tools = (try? JSONDecoder().decode([ToolPreset].self, from:
+        UserDefaults.standard.data(forKey: "sezi.tools") ?? Data())) ?? [] {
+        didSet {
+            if let data = try? JSONEncoder().encode(tools) {
+                UserDefaults.standard.set(data, forKey: "sezi.tools")
+            }
+        }
+    }
     let speaker = AVSpeechSynthesizer()
     @Published var shortcutChoice = HotKey.Choice.off
     @Published var shortcutError = ""
@@ -152,9 +160,12 @@ final class Session: ObservableObject {
 
     func memory(_ command: String = "memory", name: String = "", value: String = "") {
         guard !busy else { return }
-        var request = ["command": command]
+        var request: [String: Any] = ["command": command]
         if command == "save" || command == "forget" { request["name"] = name; request["category"] = category }
-        if command == "save" { request["value"] = value }
+        if command == "save" {
+            request["value"] = value
+            if category == "routines" { request["tools"] = tools.compactMap(\.payload) }
+        }
         guard let data = try? JSONSerialization.data(withJSONObject: request) else { return }
         let input = String(decoding: data, as: UTF8.self)
         let send = submit
@@ -229,6 +240,7 @@ final class Session: ObservableObject {
             request["voice"] = voice
             request["mirage"] = mirage
             request["text"] = text
+            request["tools"] = tools.compactMap(\.payload)
         }
         guard let data = try? JSONSerialization.data(withJSONObject: request) else { return }
         let input = String(decoding: data, as: UTF8.self)
@@ -300,6 +312,11 @@ final class Session: ObservableObject {
                 message = calls.enumerated().map { index, call in
                     let name = (call["name"] as? String ?? "").replacingOccurrences(of: "_", with: " ").capitalized
                     let args = call["arguments"] as? [String: Any] ?? [:]
+                    if name == "Mcp Call" || name == "Mcp Inspect" {
+                        let label = name == "Mcp Call" ? "Call MCP tool" : "Inspect MCP server"
+                        let data = try? JSONSerialization.data(withJSONObject: args, options: [.sortedKeys, .prettyPrinted, .withoutEscapingSlashes])
+                        return "\(index + 1). " + label + "\n" + String(decoding: data ?? Data(), as: UTF8.self)
+                    }
                     let details = args.keys.sorted().map { key in
                         "   " + key + " = " + String(describing: args[key]!)
                     }

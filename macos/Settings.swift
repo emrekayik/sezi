@@ -15,10 +15,12 @@ struct SettingsView: View {
                 Text("Models").tag("Models")
                 Text("Privacy").tag("Privacy")
                 Text("Voice").tag("Voice")
+                Text("Tools").tag("Tools")
             }.labelsHidden().pickerStyle(.segmented)
             if section == "Models" { ModelsView(store: session.models) }
             else if section == "Privacy" { PrivacySettings(session: session) }
             else if section == "Voice" { VoiceSettings(session: session) }
+            else if section == "Tools" { ToolsView(session: session) }
             else { ScrollView { general } }
         }
     }
