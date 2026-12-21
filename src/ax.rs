@@ -98,7 +98,36 @@ pub fn require_focus(pid: i32) -> Result<(), String> {
     Ok(())
 }
 
-pub fn active_bundle(bundle: &std::path::Path) -> Result<i32, String> {
+pub struct ControlWindow {
+    pid: i32,
+    root: Element,
+}
+
+impl ControlWindow {
+    pub fn current(pid: i32) -> Result<Self, String> {
+        require_focus(pid)?;
+        let root = application(Some(pid))?
+            .child("AXFocusedWindow")
+            .ok_or("No focused window.")?;
+        Ok(Self { pid, root })
+    }
+
+    pub fn observe(&self, control: &Control) -> Result<Observation<Interaction>, String> {
+        require_focus(self.pid)?;
+        let snapshot = inspect(Some(&self.pid.to_string()), false)?;
+        if snapshot.elements[0].handle != self.root {
+            return Err("Target window changed during lookup.".into());
+        }
+        snapshot.observe_control(control)
+    }
+}
+
+pub enum Observation<T> {
+    Ready(T),
+    Waiting(&'static str),
+}
+
+pub fn active_bundle(bundle: &std::path::Path) -> Result<Observation<i32>, String> {
     use std::os::unix::ffi::OsStrExt;
     unsafe extern "C" {
         fn proc_pidpath(pid: i32, buf: *mut u8, size: u32) -> i32;
@@ -111,9 +140,11 @@ pub fn active_bundle(bundle: &std::path::Path) -> Result<i32, String> {
         || !std::path::Path::new(std::ffi::OsStr::from_bytes(&buf[..len as usize]))
             .starts_with(bundle)
     {
-        return Err("Waiting for the requested application to become active.".into());
+        return Ok(Observation::Waiting(
+            "The requested application did not become active.",
+        ));
     }
-    Ok(pid)
+    Ok(Observation::Ready(pid))
 }
 
 fn application(pid: Option<i32>) -> Result<Element, String> {
@@ -515,11 +546,29 @@ impl Interaction {
         if self.mirage_verified_bounds.is_some() {
             self.verify(engine)?;
         }
+        self.dispatch(|| Ok(()))
+    }
+
+    pub fn dispatch(&self, guard: impl FnOnce() -> Result<(), String>) -> Result<(), String> {
         self.check()?;
+        guard()?;
         if let Some(bounds) = self.handle.bounds() {
             crate::menu::highlight(bounds);
         }
         self.handle.apply(&self.operation)
+    }
+
+    pub fn focus_result(&self) -> Result<Observation<()>, String> {
+        if matches!(self.operation, Operation::Focus) {
+            require_focus(self.pid)?;
+            self.check()?;
+            if self.handle.flag("AXFocused") != Some(true) {
+                return Ok(Observation::Waiting(
+                    "Could not confirm field focus. The action was not repeated.",
+                ));
+            }
+        }
+        Ok(Observation::Ready(()))
     }
 }
 
@@ -532,10 +581,26 @@ fn normalized(s: &str) -> String {
         .to_lowercase()
 }
 
+#[derive(Debug, PartialEq)]
+enum Lookup {
+    Missing,
+    Disabled,
+    Invalid(&'static str),
+}
+impl Lookup {
+    fn message(self) -> &'static str {
+        match self {
+            Self::Missing => "No matching control. Check the exact label.",
+            Self::Disabled => "The requested control is disabled.",
+            Self::Invalid(message) => message,
+        }
+    }
+}
+
 fn locate<'a>(
     nodes: impl Iterator<Item = (usize, &'a Info)>,
     control: &Control,
-) -> Result<usize, String> {
+) -> Result<usize, Lookup> {
     let (label, roles): (_, &[&str]) = match control {
         Control::ClickElement { label } => (
             label,
@@ -555,7 +620,7 @@ fn locate<'a>(
     };
     let label = normalized(label);
     if label.is_empty() {
-        return Err("Missing control label.".into());
+        return Err(Lookup::Invalid("Missing control label."));
     }
     let mut matches = nodes.filter(|(_, node)| {
         if !roles.contains(&node.role.as_str()) {
@@ -575,24 +640,35 @@ fn locate<'a>(
         };
         candidate == label || label.strip_suffix(&format!(" {suffix}")) == Some(candidate.as_str())
     });
-    let (id, node) = matches
-        .next()
-        .ok_or("No matching control. Check /ax or /menus for the exact label.")?;
+    let (id, node) = matches.next().ok_or(Lookup::Missing)?;
     if matches.next().is_some() {
-        return Err("Ambiguous control. Use an ID from /ax or /menus.".into());
+        return Err(Lookup::Invalid(
+            "Multiple controls match. Choose a unique target.",
+        ));
     }
     if node.enabled == Some(false) {
-        return Err("The requested control is disabled.".into());
+        return Err(Lookup::Disabled);
     }
     Ok(id)
 }
 
 impl Snapshot {
     pub fn resolve(&self, control: Control) -> Result<Interaction, String> {
+        match self.observe_control(&control)? {
+            Observation::Ready(action) => Ok(action),
+            Observation::Waiting(reason) => Err(reason.into()),
+        }
+    }
+
+    pub fn observe_control(&self, control: &Control) -> Result<Observation<Interaction>, String> {
         if self.truncated {
             return Err("Incomplete snapshot. Inspect and choose an ID manually.".into());
         }
-        let id = locate(self.elements.iter().map(|n| (n.id, &n.info)), &control)?;
+        let id = match locate(self.elements.iter().map(|n| (n.id, &n.info)), control) {
+            Ok(id) => id,
+            Err(error @ Lookup::Invalid(_)) => return Err(error.message().into()),
+            Err(error) => return Ok(Observation::Waiting(error.message())),
+        };
         let operation = match control {
             Control::ClickElement { .. } => Operation::Press,
             Control::FocusField { .. } => Operation::Focus,
@@ -603,10 +679,11 @@ impl Snapshot {
                 {
                     return Err("Expected single-line text up to 2048 bytes.".into());
                 }
-                Operation::SetText(value)
+                Operation::SetText(value.clone())
             }
         };
         self.prepare_operation(id, operation)
+            .map(Observation::Ready)
     }
 }
 
@@ -665,11 +742,20 @@ mod tests {
             label: " SAVE button ".into(),
         };
         assert_eq!(locate([(1, &other), (2, &save)].into_iter(), &click), Ok(2));
-        assert!(locate([(1, &other)].into_iter(), &click).is_err());
-        assert!(locate([(1, &save), (2, &save)].into_iter(), &click).is_err());
+        assert_eq!(
+            locate([(1, &other)].into_iter(), &click),
+            Err(Lookup::Missing)
+        );
+        assert!(matches!(
+            locate([(1, &save), (2, &save)].into_iter(), &click),
+            Err(Lookup::Invalid(_))
+        ));
         let mut disabled = save.clone();
         disabled.enabled = Some(false);
-        assert!(locate([(1, &disabled)].into_iter(), &click).is_err());
+        assert_eq!(
+            locate([(1, &disabled)].into_iter(), &click),
+            Err(Lookup::Disabled)
+        );
         assert!(
             locate(
                 [(1, &save)].into_iter(),

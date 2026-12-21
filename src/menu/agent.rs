@@ -87,19 +87,70 @@ pub fn plan(engine: &mut Engine, text: &str, mirage: bool) -> Result<Planned, St
     Ok(Planned::Sequence(Workflow { steps, mirage }))
 }
 
-fn wait_for<T>(end: Instant, mut observe: impl FnMut() -> Result<T, String>) -> Result<T, String> {
-    for attempt in 0..10 {
-        check_stop()?;
-        if Instant::now() >= end {
-            return Err("Workflow timed out.".into());
-        }
-        match observe() {
-            Ok(value) => return Ok(value),
-            Err(e) if attempt == 9 => return Err(e),
-            Err(_) => pause(220)?,
+// Only observations are repeatable. An AX error after dispatch may still mean
+// the app received the action, so dispatch never runs inside this loop.
+fn checkpoint(end: Instant) -> Result<(), String> {
+    check_stop()?;
+    if Instant::now() >= end {
+        return Err("Workflow timed out.".into());
+    }
+    Ok(())
+}
+
+fn observe_until<T>(
+    mut read: impl FnMut() -> Result<ax::Observation<T>, String>,
+    mut guard: impl FnMut() -> Result<(), String>,
+    mut wait: impl FnMut() -> Result<(), String>,
+) -> Result<T, String> {
+    for attempt in 1..=10 {
+        guard()?;
+        let state = read()?;
+        guard()?;
+        match state {
+            ax::Observation::Ready(value) => return Ok(value),
+            ax::Observation::Waiting(reason) if attempt == 10 => return Err(reason.into()),
+            ax::Observation::Waiting(_) => wait()?,
         }
     }
     unreachable!()
+}
+
+#[repr(u32)]
+enum Phase {
+    Observe = 1,
+    Run,
+    Check,
+    Retry,
+}
+
+struct Step {
+    index: usize,
+    total: usize,
+    end: Instant,
+}
+
+impl Step {
+    fn phase(&self, phase: Phase) {
+        // Shared with Activity.swift: phase, step index, step count.
+        let position = ((self.index << 8) | self.total) as u32;
+        PROGRESS.store(((phase as u32) << 16) | position, Ordering::Relaxed);
+    }
+
+    fn observe<T>(
+        &self,
+        phase: Phase,
+        read: impl FnMut() -> Result<ax::Observation<T>, String>,
+    ) -> Result<T, String> {
+        self.phase(phase);
+        observe_until(
+            read,
+            || checkpoint(self.end),
+            || {
+                self.phase(Phase::Retry);
+                pause(220)
+            },
+        )
+    }
 }
 
 impl Workflow {
@@ -122,12 +173,14 @@ impl Workflow {
         let total = self.steps.len();
         let _reset = Reset;
         for (i, intent) in self.steps.into_iter().enumerate() {
-            PROGRESS.store((((i + 1) << 8) | total) as u32, Ordering::Relaxed);
+            let current = Step {
+                index: i + 1,
+                total,
+                end,
+            };
             let step = || -> Result<(), String> {
-                check_stop()?;
-                if Instant::now() >= end {
-                    return Err("Workflow timed out.".into());
-                }
+                checkpoint(end)?;
+                current.phase(Phase::Run);
                 match intent {
                     Intent::Desktop(plan) => {
                         let launch = match &plan.actions()[0] {
@@ -137,22 +190,25 @@ impl Workflow {
                             _ => None,
                         };
                         output.extend(plan.execute_for(Some(pid))?);
-                        engine.context.completed(plan.actions());
                         if let Some(path) = launch {
-                            pid = wait_for(end, || ax::active_bundle(&path))?;
+                            pid = current.observe(Phase::Check, || ax::active_bundle(&path))?;
                         }
+                        engine.context.completed(plan.actions());
                     }
                     Intent::Control(control) => {
-                        let mut action = wait_for(end, || {
-                            ax::require_focus(pid)?;
-                            ax::inspect(Some(&pid.to_string()), false)?.resolve(control.clone())
-                        })?;
+                        let window = ax::ControlWindow::current(pid)?;
+                        let mut action =
+                            current.observe(Phase::Observe, || window.observe(&control))?;
                         if self.mirage {
+                            current.phase(Phase::Check);
                             action.verify(engine)?;
                         }
-                        ax::require_focus(pid)?;
-                        check_stop()?;
-                        action.execute(engine)?;
+                        current.phase(Phase::Run);
+                        action.dispatch(|| {
+                            ax::require_focus(pid)?;
+                            checkpoint(end)
+                        })?;
+                        current.observe(Phase::Check, || action.focus_result())?;
                     }
                     Intent::Pointer(plan) => output.extend(plan.execute(Some(pid))?),
                 }
@@ -171,6 +227,53 @@ impl Workflow {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn observations_recover_without_repeating_actions() {
+        let mut reads = 0;
+        let mut waits = 0;
+        let value = observe_until(
+            || {
+                reads += 1;
+                if reads < 3 {
+                    Ok(ax::Observation::Waiting("loading"))
+                } else {
+                    Ok(ax::Observation::Ready(42))
+                }
+            },
+            || Ok(()),
+            || {
+                waits += 1;
+                Ok(())
+            },
+        )
+        .unwrap();
+        assert_eq!((value, reads, waits), (42, 3, 2));
+        let fatal = observe_until::<()>(|| Err("ambiguous".into()), || Ok(()), || panic!());
+        assert_eq!(fatal.unwrap_err(), "ambiguous");
+    }
+
+    #[test]
+    fn observations_respect_limit_and_cancellation_after_read() {
+        let mut reads = 0;
+        let result = observe_until::<()>(
+            || {
+                reads += 1;
+                Ok(ax::Observation::Waiting("disabled"))
+            },
+            || Ok(()),
+            || Ok(()),
+        );
+        assert_eq!(reads, 10);
+        assert_eq!(result.unwrap_err(), "disabled");
+        let mut checks = [Ok(()), Err("cancelled".into())].into_iter();
+        let result = observe_until(
+            || Ok(ax::Observation::Ready(1)),
+            || checks.next().unwrap(),
+            || panic!(),
+        );
+        assert_eq!(result.unwrap_err(), "cancelled");
+    }
+
     #[test]
     fn splits_only_explicit_steps() {
         assert_eq!(

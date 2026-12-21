@@ -24,7 +24,8 @@ final class Activity {
         let update = { [weak self] in
             guard let self else { return }
             let n = self.progress()
-            let step = n == 0 ? title : "Step \(n >> 8) of \(n & 255)"
+            let phase = [1: "Finding", 2: "Running", 3: "Checking", 4: "Waiting"][Int(n >> 16)] ?? title
+            let step = n == 0 ? title : "\(phase)  \((n >> 8) & 255)/\(n & 255)"
             self.panel.contentView = NSHostingView(rootView:
                 HStack(spacing: 10) {
                     Image(systemName: "waveform").foregroundStyle(.mint)
