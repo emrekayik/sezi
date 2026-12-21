@@ -86,7 +86,11 @@ impl Session {
                 {
                     action.verify(&mut self.engine)?;
                 }
-                let preview = json!({"preview":plan});
+                let pointer = matches!(plan, Pending::Pointer(_));
+                if pointer {
+                    ax::pointer::arm();
+                }
+                let preview = json!({"preview":plan,"pointer":pointer});
                 self.pending = Some((pid, plan));
                 Ok(preview)
             }
@@ -139,9 +143,9 @@ pub fn run(contents: &Path) -> Result<(), String> {
         let lib = libloading::Library::new(contents.join("Frameworks/SeziUI.dylib"))
             .map_err(|e| e.to_string())?;
         let start = lib
-            .get::<unsafe extern "C" fn(Submit)>(b"sezi_start")
+            .get::<unsafe extern "C" fn(Submit, extern "C" fn())>(b"sezi_start_v2")
             .map_err(|e| e.to_string())?;
-        start(submit);
+        start(submit, ax::pointer::stop);
     }
     Ok(())
 }

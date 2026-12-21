@@ -18,6 +18,9 @@ final class HotKey {
     }
 
     private static let identifier = EventHotKeyID(signature: 0x53657A69, id: 1)
+    private static let escapeID = EventHotKeyID(signature: identifier.signature, id: 2)
+    private var escape: EventHotKeyRef?
+    private var cancel: (() -> Void)?
     private var registration: EventHotKeyRef?
     private var handler: EventHandlerRef?
     private let action: () -> Void
@@ -33,11 +36,26 @@ final class HotKey {
             let status = GetEventParameter(event, EventParamName(kEventParamDirectObject),
                 EventParamType(typeEventHotKeyID), nil, MemoryLayout<EventHotKeyID>.size, nil, &id)
             guard status == noErr, id.signature == HotKey.identifier.signature,
-                  id.id == HotKey.identifier.id else { return OSStatus(eventNotHandledErr) }
+                  (id.id == HotKey.identifier.id || id.id == HotKey.escapeID.id) else { return OSStatus(eventNotHandledErr) }
             let owner = Unmanaged<HotKey>.fromOpaque(context).takeUnretainedValue()
-            owner.action()
+            if id.id == HotKey.escapeID.id { owner.cancel?() }
+            else { owner.action() }
             return noErr
         }, 1, &spec, Unmanaged.passUnretained(self).toOpaque(), &handler)
+    }
+
+    func armEscape(_ action: @escaping () -> Void) -> Bool {
+        guard handler != nil, escape == nil,
+              RegisterEventHotKey(UInt32(kVK_Escape), 0, Self.escapeID,
+                                  GetApplicationEventTarget(), 0, &escape) == noErr else { return false }
+        cancel = action
+        return true
+    }
+
+    func disarmEscape() {
+        if let escape { UnregisterEventHotKey(escape) }
+        escape = nil
+        cancel = nil
     }
 
     func select(_ choice: Choice) -> Bool {
@@ -56,18 +74,19 @@ final class HotKey {
     }
 
     // Test dispatch through the installed handler without injecting keyboard input.
-    func testDispatch() -> Bool {
+    func testDispatch(stop: Bool = false) -> Bool {
         var event: EventRef?
-        guard registration != nil, CreateEvent(nil, OSType(kEventClassKeyboard),
+        guard (stop ? escape : registration) != nil, CreateEvent(nil, OSType(kEventClassKeyboard),
             UInt32(kEventHotKeyPressed), GetCurrentEventTime(), 0, &event) == noErr, let event else { return false }
         defer { ReleaseEvent(event) }
-        var id = Self.identifier
+        var id = stop ? Self.escapeID : Self.identifier
         guard SetEventParameter(event, EventParamName(kEventParamDirectObject),
             EventParamType(typeEventHotKeyID), MemoryLayout<EventHotKeyID>.size, &id) == noErr else { return false }
         return SendEventToEventTarget(event, GetApplicationEventTarget()) == noErr
     }
 
     deinit {
+        disarmEscape()
         if let registration { UnregisterEventHotKey(registration) }
         if let handler { RemoveEventHandler(handler) }
     }

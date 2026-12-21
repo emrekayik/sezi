@@ -3,7 +3,11 @@ mod youtube;
 use super::*;
 use core_foundation::base::CFTypeRef;
 use serde::Deserialize;
-use std::{ffi::c_void, thread};
+use std::{
+    ffi::c_void,
+    sync::atomic::{AtomicBool, Ordering},
+    thread,
+};
 
 #[derive(Serialize, Deserialize, Debug, PartialEq, Clone, Copy)]
 #[serde(rename_all = "lowercase")]
@@ -134,9 +138,20 @@ unsafe extern "C" {
     fn CGEventSourceKeyState(state: i32, key: u16) -> bool;
 }
 
+// The AppKit event handler must be able to interrupt a busy inference worker.
+static STOP: AtomicBool = AtomicBool::new(false);
+
+pub fn arm() {
+    STOP.store(false, Ordering::Relaxed);
+}
+
+pub extern "C" fn stop() {
+    STOP.store(true, Ordering::Relaxed);
+}
+
 fn check_stop() -> Result<(), String> {
     // SAFETY: Poll only the Escape virtual key (53) in combined session state.
-    if unsafe { CGEventSourceKeyState(0, 53) } {
+    if STOP.load(Ordering::Relaxed) || unsafe { CGEventSourceKeyState(0, 53) } {
         Err("Cancelled with Escape.".into())
     } else {
         Ok(())

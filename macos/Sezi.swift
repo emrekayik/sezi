@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 
+public typealias Stop = @convention(c) () -> Void
 public typealias Reply = @convention(c) (UnsafePointer<CChar>) -> Void
 public typealias Submit = @convention(c) (UnsafePointer<CChar>, Reply) -> Void
 
@@ -11,6 +12,9 @@ private func receive(_ ptr: UnsafePointer<CChar>) { response = String(cString: p
 
 final class Session: ObservableObject {
     let submit: Submit
+    private var pointer = false
+    var armEscape: () -> Bool = { false }
+    var disarmEscape: () -> Void = {}
     @Published var alias = ""
     @Published var preference = ""
     @Published var entries: [String: String] = [:]
@@ -123,6 +127,13 @@ final class Session: ObservableObject {
         }
         guard let data = try? JSONSerialization.data(withJSONObject: request) else { return }
         let input = String(decoding: data, as: UTF8.self)
+        let stoppingEnabled = executing && pointer
+        if stoppingEnabled && !armEscape() {
+            error = true
+            message = "Escape is unavailable. Close the conflicting shortcut and preview again."
+            ready = false
+            return
+        }
         let hide = executing || (!voice && mode == "visual")
         if hide {
             panel.orderOut(nil)
@@ -140,6 +151,7 @@ final class Session: ObservableObject {
             input.withCString { send($0, receive) }
             let result = response
             DispatchQueue.main.async {
+                if stoppingEnabled { self.disarmEscape() }
                 self.busy = false
                 guard ticket == self.generation else { return }
                 self.finish(result)
@@ -166,6 +178,16 @@ final class Session: ObservableObject {
                 }.joined(separator: "\n\n")
             } else {
                 message = String(decoding: data, as: UTF8.self)
+            }
+            pointer = obj?["pointer"] as? Bool == true
+            if pointer {
+                let calls = preview["tool_calls"] as? [[String: Any]]
+                switch calls?.first?["name"] as? String {
+                case "find_youtube_video": message += "\nUp to 8 scrolls. Stops without clicking."
+                case "play_random_video": message += "\nClicks one visible YouTube video."
+                default: break
+                }
+                message += "\nPress Escape to stop."
             }
             ready = true
         } else if let result = obj?["result"] as? String {
@@ -250,7 +272,11 @@ final class Delegate: NSObject, NSApplicationDelegate {
     private let choices = NSMenu()
     private let shortcutItem = NSMenuItem(title: "Shortcut", action: nil, keyEquivalent: "")
     private let preference = "sezi.shortcut"
-    init(_ submit: @escaping Submit) { session = Session(submit) }
+    private let stop: Stop
+    init(_ submit: @escaping Submit, _ stop: @escaping Stop) {
+        session = Session(submit)
+        self.stop = stop
+    }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let panel = NSPanel(contentRect: NSRect(x:0,y:0,width:510,height:440),
@@ -276,6 +302,11 @@ final class Delegate: NSObject, NSApplicationDelegate {
             if self.session.panel.isKeyWindow { self.session.dismiss() }
             else { self.showPanel() }
         }
+        session.armEscape = { [weak self] in
+            guard let self else { return false }
+            return self.shortcut.armEscape(self.stop)
+        }
+        session.disarmEscape = { [weak self] in self?.shortcut.disarmEscape() }
         for choice in HotKey.Choice.allCases {
             let option = choices.addItem(withTitle: choice.label, action: #selector(changeShortcut(_:)), keyEquivalent: "")
             option.tag = choice.rawValue
@@ -290,7 +321,14 @@ final class Delegate: NSObject, NSApplicationDelegate {
         item.menu = menu
         if CommandLine.arguments.contains("--smoke-test") {
             DispatchQueue.main.async {
-                guard self.shortcut.testDispatch(), self.session.panel.isVisible else {
+                var stopped = false
+                guard self.shortcut.armEscape({ stopped = true }),
+                      self.shortcut.testDispatch(stop: true), stopped else {
+                    print("Escape dispatch failed.")
+                    exit(1)
+                }
+                self.shortcut.disarmEscape()
+                guard !self.shortcut.testDispatch(stop: true), self.shortcut.testDispatch(), self.session.panel.isVisible else {
                     print("Global shortcut registration or event dispatch failed.")
                     exit(1)
                 }
@@ -316,6 +354,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        shortcut.disarmEscape()
         _ = shortcut.select(.off)
     }
 
@@ -351,10 +390,10 @@ final class Delegate: NSObject, NSApplicationDelegate {
     @objc func showPanel() { session.open() }
 }
 
-@_cdecl("sezi_start")
-public func start(_ submit: @escaping Submit) {
+@_cdecl("sezi_start_v2")
+public func start(_ submit: @escaping Submit, _ stop: @escaping Stop) {
     let app = NSApplication.shared
-    let delegate = Delegate(submit)
+    let delegate = Delegate(submit, stop)
     app.setActivationPolicy(.accessory)
     app.delegate = delegate
     withExtendedLifetime(delegate) { app.run() }

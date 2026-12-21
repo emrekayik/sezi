@@ -336,7 +336,8 @@ For precise gestures in interactive mode, use `/mouse move 400 300`,
 `/mouse double_click 400 300` or `/mouse drag 100 200 300 400`.
 Coordinates are global macOS screen points. Drag endpoints must be inside
 the same focused window. Review coordinates carefully before `/run`.
-Hold Escape to interrupt scrolling or dragging. Stopping a drag releases
+Press Escape during a menu app pointer action to cancel. In the terminal,
+hold Escape to interrupt scrolling or dragging. Stopping a drag releases
 the button at its current position. Pointer actions run one at a time.
 
 ### YouTube
@@ -355,4 +356,4 @@ before choosing **Run actions**. Try typing or speaking either request.
 The browser must expose the page and link URLs through Accessibility.
 Sezi scans up to 1,500 nodes per view and skips Shorts, redirects and
 covered links. A missing accessible title can prevent a match. Sezi stops
-if it detects a page or window change. Hold Escape to cancel.
+if it detects a page or window change.
