@@ -113,15 +113,65 @@ fn local_needle_inference() {
         Plan::from_json(std::str::from_utf8(&output.stdout).unwrap()).unwrap(),
         Plan::from_json(include_str!("../examples/plan.json")).unwrap()
     );
-    for prompt in [
-        "Don't open Safari",
-        "Set volume to 150%",
-        "What is the weather?",
-    ] {
+    for prompt in ["Don't open Safari", "Set volume to 150%"] {
         let output = infer(prompt);
         assert!(
             !output.status.success() && output.stdout.is_empty(),
             "{prompt}"
         );
+    }
+}
+
+#[test]
+fn validate_desktop_inputs() {
+    for call in [
+        r#"{"name":"type_text","arguments":{"text":"hello\nworld"}}"#,
+        r#"{"name":"press_key","arguments":{"key":"command q"}}"#,
+        r#"{"name":"get_clipboard","arguments":{"file":"test"}}"#,
+        r#"{"name":"open_url","arguments":{"url":"file:///etc/hosts"}}"#,
+        r#"{"name":"open_url","arguments":{"url":"javascript:alert(1)"}}"#,
+        r#"{"name":"open_url","arguments":{"url":"https://user@example.com"}}"#,
+        r#"{"name":"quit_application","arguments":{"name":"../Foo"}}"#,
+    ] {
+        assert!(
+            Plan::from_json(&format!(r#"{{"tool_calls":[{call}]}}"#)).is_err(),
+            "{call}"
+        );
+    }
+}
+
+#[test]
+#[ignore = "requires ./setup-needle.sh"]
+fn desktop_prompts() {
+    for (prompt, expected) in [
+        ("Open Figma", "open_application"),
+        ("Close Spotify", "quit_application"),
+        ("What apps are running?", "list_applications"),
+        ("Mute my Mac", "mute_volume"),
+        ("Unmute my Mac", "unmute_volume"),
+        ("Open youtube.com", "open_url"),
+        ("Search for Rust tutorials", "search_web"),
+        ("Take a screenshot", "take_screenshot"),
+        ("Type hello world", "type_text"),
+        ("Press command space", "press_key"),
+        ("What am I looking at?", "get_active_window"),
+        ("What's on my clipboard?", "get_clipboard"),
+    ] {
+        let output = Command::new(env!("CARGO_BIN_EXE_sezi"))
+            .arg(prompt)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{prompt}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let plan: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        let actions = plan["tool_calls"].as_array().unwrap();
+        assert_eq!(actions.len(), 1, "{prompt}");
+        assert_eq!(actions[0]["name"], expected, "{prompt}");
+        if expected == "open_url" {
+            assert_eq!(actions[0]["arguments"]["url"], "https://youtube.com/");
+        }
     }
 }

@@ -31,12 +31,37 @@ the build-time project directory. Only use trusted engine binaries. If you move
 the checkout or clear the cache, rerun setup and rebuild.
 
 Rust loads the native [Cactus](https://github.com/cactus-compute/cactus) library
-directly. Each invocation starts a fresh session with two [tool definitions](src/tools.json).
+directly. Each invocation starts a fresh session with the [tool definitions](src/tools.json).
 Inference runs offline without Python, an API key, microphone access or screen capture.
 Sezi rejects negated, ungrounded or suppressed calls flagged by the engine.
 Needle 3 handles every English prompt. The optional `--needle` flag remains
 available for compatibility. Prompts always produce previews. If inference
 fails, Sezi returns an error. Apps must be installed before execution.
+
+## Desktop actions
+
+| English prompt | Execution behavior |
+| --- | --- |
+| Open Figma | Launch the resolved local app |
+| Close Spotify | Request a normal quit without forcing it |
+| What apps are running? | Print running graphical apps |
+| Set volume to 40% | Set output volume between 0 and 100 |
+| Mute my Mac / Unmute my Mac | Toggle output muting as requested |
+| Open youtube.com | Open an HTTP or HTTPS website in the default browser |
+| Search for Rust tutorials | Send the query to DuckDuckGo through the default browser |
+| Take a screenshot | Save the main screen to a new private folder under ~/Pictures |
+| Type hello world | Send single-line text to the focused control |
+| Press command space | Send a supported keyboard shortcut |
+| What am I looking at? | Print the frontmost app and window title |
+| What's on my clipboard? | Print clipboard text locally |
+
+Keyboard input waits three seconds for you to focus the target, except Command-Space.
+Check the target carefully. Return can submit forms and pasting can expose clipboard data.
+Supported keys are Command-Space, Command-A/C/V, Escape, Tab, Space and Return.
+Some terminal apps are blocked. System Events may ask for Accessibility and Automation
+permissions. Screenshots may require Screen Recording access. Results appear on stderr
+and are never sent back to Needle. Avoid sharing terminal logs containing private data.
+The model tool `close_application` is saved as `quit_application`.
 
 ## Review a saved plan
 
