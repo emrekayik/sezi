@@ -104,6 +104,7 @@ enum Tools {
     Mouse,
     Youtube,
     Window,
+    Browser,
 }
 
 pub struct Engine {
@@ -117,6 +118,7 @@ pub struct Engine {
     mouse_tools: CString,
     youtube_tools: CString,
     window_tools: CString,
+    browser_tools: CString,
     active_tools: Tools,
 }
 
@@ -166,6 +168,7 @@ impl Engine {
                 mirage: None,
                 tools,
                 ui_tools: CString::new(ui_tools).expect("static UI tools"),
+                browser_tools: CString::new(include_str!("browser-tools.json")).unwrap(),
                 window_tools: CString::new(include_str!("window-tools.json")).unwrap(),
                 youtube_tools: CString::new(include_str!("youtube-tools.json"))
                     .expect("static YouTube tools"),
@@ -269,6 +272,22 @@ impl Engine {
         let words = lower.trim().trim_start_matches("please ");
         let tools = if ui {
             Tools::Ui
+        } else if [
+            "go back",
+            "go forward",
+            "reload",
+            "open a new tab",
+            "new tab",
+            "next tab",
+            "previous tab",
+            "switch to the next tab",
+            "switch to the previous tab",
+        ]
+        .iter()
+        .any(|v| words.starts_with(v))
+            || (words.starts_with("play ") && words.contains("video") && !words.contains("random"))
+        {
+            Tools::Browser
         } else if words.contains("window")
             && [
                 "move ",
@@ -327,6 +346,7 @@ impl Engine {
                 let schema = match tools {
                     Tools::Desktop => &self.tools,
                     Tools::Ui => &self.ui_tools,
+                    Tools::Browser => &self.browser_tools,
                     Tools::Window => &self.window_tools,
                     Tools::Youtube => &self.youtube_tools,
                     Tools::Mouse => &self.mouse_tools,
@@ -357,13 +377,24 @@ impl Engine {
         #[cfg(target_os = "macos")]
         if matches!(
             self.active_tools,
-            Tools::Mouse | Tools::Youtube | Tools::Window
+            Tools::Mouse | Tools::Youtube | Tools::Window | Tools::Browser
         ) {
             use crate::ax::pointer::{Direction, Task};
             let Intent::Pointer(plan) = &intent else {
                 return Err("No matching pointer action.".into());
             };
             let grounded = match &plan.tool_calls[0] {
+                Task::BrowserNavigation { action } => {
+                    self.active_tools == Tools::Browser && words.contains(action)
+                }
+                Task::PlayVisibleVideo { position } => {
+                    let ordinal = crate::ax::pointer::ORDINALS[usize::from(*position) - 1];
+                    self.active_tools == Tools::Browser
+                        && words.starts_with("play ")
+                        && words
+                            .split(|c: char| !c.is_alphanumeric())
+                            .any(|w| w == ordinal || w == position.to_string())
+                }
                 Task::ArrangeWindow { layout } => {
                     self.active_tools == Tools::Window
                         && words

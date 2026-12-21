@@ -23,6 +23,7 @@ fn youtube_url(text: &str) -> Option<Url> {
 pub(super) enum Mode<'a> {
     Find(&'a str),
     Random,
+    Number(u8),
     Results(&'a str),
 }
 
@@ -258,9 +259,23 @@ impl Target {
         unsafe extern "C" {
             fn arc4random_uniform(upper: u32) -> u32;
         }
-        // SAFETY: Candidate count is nonzero and bounded by MAX_NODES.
-        let index = unsafe { arc4random_uniform(videos.len() as u32) } as usize;
-        let (id, video) = videos.into_iter().nth(index).ok_or("No video selected.")?;
+        let mut videos = videos.into_iter().collect::<Vec<_>>();
+        let index = if let Mode::Number(position) = mode {
+            videos.sort_by(|(_, a), (_, b)| {
+                a.point
+                    .y
+                    .total_cmp(&b.point.y)
+                    .then(a.point.x.total_cmp(&b.point.x))
+            });
+            usize::from(position) - 1
+        } else {
+            // SAFETY: Candidate count is nonzero and bounded by MAX_NODES.
+            unsafe { arc4random_uniform(videos.len() as u32) as usize }
+        };
+        let (id, video) = videos
+            .into_iter()
+            .nth(index)
+            .ok_or("Not enough visible YouTube videos.")?;
         self.guard()?;
         mouse(5, video.point, false, 0)?;
         pause(120)?;

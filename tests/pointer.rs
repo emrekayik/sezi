@@ -40,6 +40,21 @@ fn reject_malformed_pointer_plans() {
 fn real_pointer_prompts_round_trip_without_execution() {
     for (prompt, name, arg) in [
         (
+            "Go back",
+            "browser_navigation",
+            serde_json::json!({"action":"back"}),
+        ),
+        (
+            "Open a new tab",
+            "browser_navigation",
+            serde_json::json!({"action":"new tab"}),
+        ),
+        (
+            "Play the third video",
+            "play_visible_video",
+            serde_json::json!({"position":3}),
+        ),
+        (
             "Move the window to the left half",
             "arrange_window",
             serde_json::json!({"layout":"left"}),

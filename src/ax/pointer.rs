@@ -34,6 +34,13 @@ pub enum Gesture {
     deny_unknown_fields
 )]
 pub enum Task {
+    BrowserNavigation {
+        action: String,
+    },
+    PlayVisibleVideo {
+        #[serde(deserialize_with = "video_position")]
+        position: u8,
+    },
     ArrangeWindow {
         layout: String,
     },
@@ -66,10 +73,35 @@ pub struct PointerPlan {
     pub tool_calls: [Task; 1],
 }
 
+pub const ORDINALS: [&str; 10] = [
+    "first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth",
+];
+fn video_position<'de, D: serde::Deserializer<'de>>(d: D) -> Result<u8, D::Error> {
+    let value = serde_json::Value::deserialize(d)?;
+    if let Some(n) = value.as_u64() {
+        return u8::try_from(n).map_err(serde::de::Error::custom);
+    }
+    ORDINALS
+        .iter()
+        .position(|w| Some(*w) == value.as_str())
+        .map(|i| i as u8 + 1)
+        .ok_or_else(|| serde::de::Error::custom("Invalid video position"))
+}
 impl PointerPlan {
     pub fn validate(&self) -> Result<(), String> {
         let valid = |x: i32, y: i32| x.unsigned_abs() <= 100000 && y.unsigned_abs() <= 100000;
         match &self.tool_calls[0] {
+            Task::BrowserNavigation { action }
+                if !matches!(
+                    action.as_str(),
+                    "back" | "forward" | "reload" | "new tab" | "next tab" | "previous tab"
+                ) =>
+            {
+                Err("Unsupported browser action.".into())
+            }
+            Task::PlayVisibleVideo { position } if !(1..=10).contains(position) => {
+                Err("Choose a video from 1 to 10.".into())
+            }
             Task::ArrangeWindow { layout }
                 if !matches!(
                     layout.as_str(),
@@ -105,6 +137,18 @@ impl PointerPlan {
         };
         let [task] = self.tool_calls;
         match task {
+            Task::BrowserNavigation { action } => {
+                check_stop()?;
+                crate::menu::navigate(
+                    pid.ok_or("Use the menu app for browser navigation.")?,
+                    &action,
+                )?;
+            }
+            Task::PlayVisibleVideo { position } => {
+                return current()?
+                    .youtube(youtube::Mode::Number(position))
+                    .map(|s| vec![s]);
+            }
             Task::ArrangeWindow { layout } => {
                 check_stop()?;
                 crate::menu::arrange(pid.ok_or("Use the menu app for window layouts.")?, &layout)?;

@@ -186,6 +186,15 @@ extern "C" fn submit(input: *const c_char, reply: Reply) {
 }
 
 type Window = extern "C" fn(i32, *const c_char) -> i32;
+static BROWSER: OnceLock<Window> = OnceLock::new();
+pub fn navigate(pid: i32, action: &str) -> Result<(), String> {
+    let command = CString::new(action).map_err(|_| "Invalid browser action.")?;
+    let send = BROWSER.get().ok_or("Use the menu app for navigation.")?;
+    if send(pid, command.as_ptr()) != 0 {
+        return Err("Focus a supported browser and enable Accessibility.".into());
+    }
+    Ok(())
+}
 static WINDOW: OnceLock<Window> = OnceLock::new();
 pub fn arrange(pid: i32, layout: &str) -> Result<(), String> {
     let layout = CString::new(layout).map_err(|_| "Invalid layout.")?;
@@ -222,6 +231,10 @@ pub fn run(contents: &Path) -> Result<(), String> {
     unsafe {
         let lib = libloading::Library::new(contents.join("Frameworks/SeziUI.dylib"))
             .map_err(|e| e.to_string())?;
+        let _ = BROWSER.set(
+            *lib.get::<Window>(b"sezi_browser")
+                .map_err(|e| e.to_string())?,
+        );
         let _ = WINDOW.set(
             *lib.get::<Window>(b"sezi_window")
                 .map_err(|e| e.to_string())?,

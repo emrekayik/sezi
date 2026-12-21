@@ -1,0 +1,4 @@
+[
+ {"name":"browser_navigation","description":"Navigate in the active browser.","parameters":{"type":"object","properties":{"action":{"type":"string","enum":["back","forward","reload","new tab","next tab","previous tab"]}},"required":["action"]}},
+ {"name":"play_visible_video","description":"Play a visible YouTube video by its order.","parameters":{"type":"object","properties":{"position":{"type":"string","enum":["first","second","third","fourth","fifth","sixth","seventh","eighth","ninth","tenth"]}},"required":["position"]},"triggers":["video"]}
+]
