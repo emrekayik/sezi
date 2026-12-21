@@ -58,10 +58,10 @@ final class WorkflowTest: NSObject {
            layout = left
 
         2. Click Element
-           label = Next
+           label = Next button
 
         3. Click Element
-           label = Done
+           label = Done button
 
         4. Arrange Window
            layout = restore
