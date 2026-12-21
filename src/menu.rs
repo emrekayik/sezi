@@ -1,5 +1,6 @@
 //! In-process bridge. Only the worker owns the models and live AX handles.
 mod agent;
+mod mcp;
 use super::{Intent, Pending, ax, needle::Engine, resolve};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -26,6 +27,8 @@ enum Request {
         voice: bool,
         mirage: bool,
         text: String,
+        #[serde(default)]
+        tools: Vec<mcp::Preset>,
     },
     Verify {
         pid: i32,
@@ -38,6 +41,8 @@ enum Request {
         category: String,
         name: String,
         value: String,
+        #[serde(default)]
+        tools: Vec<mcp::Preset>,
     },
     Forget {
         category: String,
@@ -85,6 +90,7 @@ impl Session {
                         category,
                         name,
                         value,
+                        tools,
                     } => match category.as_str() {
                         "preferences" => store.save(&name, &value)?,
                         "notes" => store.edit_record(&category, &name, Some(&value))?,
@@ -92,7 +98,7 @@ impl Session {
                             if name.trim().to_lowercase().starts_with("recall ") {
                                 return Err("Recall is reserved for notes.".into());
                             }
-                            agent::plan(&mut self.engine, &value, false)?;
+                            agent::plan(&mut self.engine, &value, false, &tools)?;
                             store.edit_record(&category, &name, Some(&value))?;
                         }
                         _ => return Err("Unknown memory category.".into()),
@@ -143,6 +149,7 @@ impl Session {
                 voice,
                 mirage,
                 text,
+                tools,
             } => {
                 if pid <= 0 {
                     return Err("Select a target application first.".into());
@@ -164,7 +171,7 @@ impl Session {
                 }
                 // Expand exactly once. Re-plan and review every invocation, including speech.
                 let text = store.records("routines")?.remove(&trigger).unwrap_or(text);
-                let intent = match agent::plan(&mut self.engine, &text, mirage)? {
+                let intent = match agent::plan(&mut self.engine, &text, mirage, &tools)? {
                     agent::Planned::Single(intent) => intent,
                     agent::Planned::Sequence(flow) => {
                         ax::pointer::arm();

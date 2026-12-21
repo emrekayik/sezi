@@ -22,7 +22,7 @@ pub enum Planned {
 }
 
 pub struct Workflow {
-    steps: Vec<Intent>,
+    steps: Vec<ActionStep>,
     mirage: bool,
 }
 
@@ -58,13 +58,75 @@ fn clauses(text: &str) -> Result<Vec<&str>, String> {
     Ok(out)
 }
 
-pub fn plan(engine: &mut Engine, text: &str, mirage: bool) -> Result<Planned, String> {
-    let parts = clauses(text)?;
-    if parts.len() == 1 {
-        return engine.plan(text).map(Planned::Single);
+enum ActionStep {
+    Native(Intent),
+    External { preset: mcp::Preset, list: bool },
+    Wait(u64),
+}
+
+fn extension(part: &str, tools: &[mcp::Preset]) -> Result<Option<ActionStep>, String> {
+    let normalized = part
+        .trim()
+        .trim_end_matches(['.', '!', '?'])
+        .to_ascii_lowercase();
+    let words = normalized.split_whitespace().collect::<Vec<_>>();
+    match words.as_slice() {
+        ["wait", n, "second" | "seconds"] => {
+            let seconds = n
+                .parse::<u64>()
+                .ok()
+                .filter(|n| (1..=15).contains(n))
+                .ok_or("Wait for 1–15 seconds per step.")?;
+            Ok(Some(ActionStep::Wait(seconds)))
+        }
+        ["use" | "inspect", "tool", alias] => {
+            let mut matches = tools
+                .iter()
+                .filter(|item| item.alias.eq_ignore_ascii_case(alias));
+            let preset = matches
+                .next()
+                .ok_or("Unknown tool alias. Check Settings → Tools.")?;
+            if matches.next().is_some() {
+                return Err("Duplicate tool aliases.".into());
+            }
+            preset.validate()?;
+            let list = words[0] == "inspect";
+            if !list && preset.tool.is_empty() {
+                return Err("Choose a tool name in Settings → Tools first.".into());
+            }
+            Ok(Some(ActionStep::External {
+                preset: preset.clone(),
+                list,
+            }))
+        }
+        ["use" | "inspect", "tool", ..] => Err("Use one saved tool alias.".into()),
+        _ => Ok(None),
     }
+}
+
+pub fn plan(
+    engine: &mut Engine,
+    text: &str,
+    mirage: bool,
+    tools: &[mcp::Preset],
+) -> Result<Planned, String> {
+    let parts = clauses(text)?;
     let mut steps = Vec::new();
+    let mut delay = 0;
     for (i, part) in parts.iter().enumerate() {
+        if let Some(step) = extension(part, tools)? {
+            if let ActionStep::Wait(seconds) = step {
+                delay += seconds;
+                if delay > 30 {
+                    return Err("Use at most 30 seconds of waits per workflow.".into());
+                }
+            }
+            steps.push(step);
+            continue;
+        }
+        if parts.len() == 1 {
+            return engine.plan(text).map(Planned::Single);
+        }
         let intent = engine
             .plan(part)
             .map_err(|e| format!("Step {}: {e}", i + 1))?;
@@ -82,7 +144,7 @@ pub fn plan(engine: &mut Engine, text: &str, mirage: bool) -> Result<Planned, St
                 _ => {}
             }
         }
-        steps.push(intent);
+        steps.push(ActionStep::Native(intent));
     }
     Ok(Planned::Sequence(Workflow { steps, mirage }))
 }
@@ -160,10 +222,21 @@ impl Workflow {
         let calls = self
             .steps
             .iter()
-            .map(|intent| match intent {
+            .map(|step| match step {
+                ActionStep::Wait(seconds) => json!({"name":"wait","arguments":{"seconds":seconds}}),
+                ActionStep::External { preset, list } => {
+                    let mut args = json!({"alias":preset.alias,"executable":preset.executable,"args":preset.args});
+                    if !list {
+                        args["tool"] = json!(preset.tool);
+                        args["input"] = preset.input.clone();
+                    }
+                    json!({"name":if *list {"mcp_inspect"} else {"mcp_call"}, "arguments":args})
+                }
+                ActionStep::Native(intent) => match intent {
                 Intent::Desktop(p) => json!(p.actions()[0]),
                 Intent::Pointer(p) => json!(p.tool_calls[0]),
                 Intent::Control(c) => json!(c),
+                },
             })
             .collect::<Vec<_>>();
         json!({"preview":{"tool_calls":calls},"pointer":true,"workflow":true,"mirage":self.mirage})
@@ -183,6 +256,21 @@ impl Workflow {
             let step = || -> Result<(), String> {
                 checkpoint(end)?;
                 current.phase(Phase::Run);
+                let intent = match intent {
+                    ActionStep::Native(native) => native,
+                    ActionStep::Wait(seconds) => {
+                        current.phase(Phase::Retry);
+                        for _ in 0..seconds {
+                            checkpoint(end)?;
+                            pause(1000)?;
+                        }
+                        return checkpoint(end);
+                    }
+                    ActionStep::External { preset, list } => {
+                        output.push(preset.run(list, end)?);
+                        return Ok(());
+                    }
+                };
                 match intent {
                     Intent::Desktop(plan) => {
                         let launch = match &plan.actions()[0] {
@@ -286,6 +374,31 @@ mod tests {
     }
 
     #[test]
+    fn explicit_tool_and_pause_steps() {
+        let preset = mcp::sample();
+        assert!(matches!(
+            extension("Use tool WORDS.", std::slice::from_ref(&preset)),
+            Ok(Some(ActionStep::External { list: false, .. }))
+        ));
+        assert!(matches!(
+            extension("Inspect tool words", &[preset]),
+            Ok(Some(ActionStep::External { list: true, .. }))
+        ));
+        assert!(matches!(
+            extension("Wait 2 seconds", &[]),
+            Ok(Some(ActionStep::Wait(2)))
+        ));
+        for bad in [
+            "Use tool",
+            "Use tool unknown",
+            "Use tool words extra",
+            "Wait 0 seconds",
+            "Wait 16 seconds",
+        ] {
+            assert!(extension(bad, &[]).is_err());
+        }
+    }
+    #[test]
     fn splits_only_explicit_steps() {
         assert_eq!(
             clauses("Open Safari, THEN scroll down and then scroll up").unwrap(),
@@ -303,10 +416,37 @@ mod tests {
     fn real_workflow_preview() {
         let _exclusive = crate::needle::MODEL_TEST.lock().unwrap();
         let mut engine = Engine::load().unwrap();
+        let mut preset = mcp::sample();
+        // Preview must never start the process or require a live server.
+        preset.executable = "/missing/server".into();
+        let Planned::Sequence(mixed) = plan(
+            &mut engine,
+            "Scroll down then wait 1 second then use tool words",
+            false,
+            &[preset],
+        )
+        .unwrap() else {
+            panic!()
+        };
+        let preview = mixed.preview();
+        assert_eq!(
+            preview["preview"]["tool_calls"][2]["arguments"]["input"]["text"],
+            "Open Safari then wait"
+        );
+        assert!(
+            plan(
+                &mut engine,
+                "Wait 15 seconds then wait 15 seconds then wait 1 second",
+                false,
+                &[]
+            )
+            .is_err()
+        );
         let Planned::Sequence(flow) = plan(
             &mut engine,
             "Open Safari then scroll down then click the Save button",
             true,
+            &[],
         )
         .unwrap() else {
             panic!("expected sequence")
@@ -314,6 +454,14 @@ mod tests {
         let p = flow.preview();
         assert_eq!(p["preview"]["tool_calls"][2]["name"], "click_element");
         assert_eq!(p["preview"]["tool_calls"][1]["name"], "scroll");
-        assert!(plan(&mut engine, "Scroll down then don't open Safari", false).is_err());
+        assert!(
+            plan(
+                &mut engine,
+                "Scroll down then don't open Safari",
+                false,
+                &[]
+            )
+            .is_err()
+        );
     }
 }

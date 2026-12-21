@@ -553,6 +553,7 @@ dependencies = [
  "accessibility-sys",
  "core-foundation",
  "image",
+ "libc",
  "libloading",
  "rusqlite",
  "serde",
