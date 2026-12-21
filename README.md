@@ -17,7 +17,9 @@ Sezi runs speech recognition, command planning, and visual checks on your Mac. A
 
 ## Quick start
 
-You need macOS, a Rust toolchain with Cargo and support for the 2024 edition, and [uv](https://docs.astral.sh/uv/). The menu bar app also requires Xcode. Run the commands below from the repository root after cloning.
+The menu bar app targets **Apple silicon and macOS 14 or later**. When a signed distribution is available on [GitHub Releases](https://github.com/emrekayik/sezi/releases), download the arm64 DMG, quit the previous version, and drag **Sezi** into **Applications**. Open it from Applications and follow the welcome guide. For a source build, use the steps below.
+
+For development, install a Rust toolchain with Cargo and support for the 2024 edition, and [uv](https://docs.astral.sh/uv/). The menu bar app also requires Xcode. Run the commands below from the repository root after cloning.
 
 ```sh
 git clone https://github.com/emrekayik/sezi.git
@@ -117,6 +119,12 @@ Open **Settings → General** to change the shortcut, launch Sezi at login, mana
 **Settings → Models** lists the built-in models. Needle 3 always ships with the app. If Whistle or Mirage is missing, choose **Download** to fetch it from Cactus on Hugging Face. Voice input also requires FFmpeg. Sezi verifies each download against the size and SHA-256 digest in the [model catalog](macos/models.json) before storing it in `~/Library/Application Support/Sezi/Models/`. You can remove downloaded models here. Quit Sezi to release any copy already loaded in memory.
 
 By default, the build includes any optional models present in `.cactus/`. Run `SEZI_BUNDLE_OPTIONAL=0 ./macos/build.sh` to build a smaller app with on-demand downloads. CLI commands still use the local setup script.
+
+### Updates
+
+Choose **Check for Updates…** from the waveform menu for a manual check. In **Settings → General**, enable daily checks and optionally automatic installation. Both options start off. Checks contact GitHub. The signed update feed becomes available after the first stable GitHub release includes an appcast. Earlier versions without Sparkle need a manual upgrade.
+
+The build fetches Sparkle on first use. Maintainers can follow the [distribution guide](docs/distribution.md) to verify local DMGs, notarize distribution builds, and create a GitHub release draft.
 
 ### Run a command
 
@@ -441,11 +449,7 @@ cargo test --locked
 The following Swift checks exercise tool presets, daily schedules, local search, action review, spoken feedback, and private note storage. The storage check uses an in-memory test key and a temporary file.
 
 ```sh
-swiftc macos/ToolPreset.swift macos/Review.swift tests/ToolPresetTest.swift -o target/preset-test && target/preset-test
-swiftc macos/DailySchedule.swift tests/DailyScheduleTest.swift -o target/daily-test && target/daily-test
-swiftc macos/MemorySearch.swift tests/MemorySearchTest.swift -o target/search-test && target/search-test
-swiftc macos/Feedback.swift macos/Review.swift tests/ReviewTest.swift -o target/review-test && target/review-test
-swiftc macos/PrivateNotes.swift tests/PrivateNotesTest.swift -o target/private-test && target/private-test
+./tests/macos.sh
 ```
 
 After installing the models, include the integration tests. The [voice test](tests/voice.sh) uses the macOS Samantha voice and FFmpeg to simulate microphone input.
