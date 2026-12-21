@@ -105,12 +105,12 @@ Sezi walks you through local models and macOS permissions on first launch. Choos
   </picture>
 </p>
 
-Open **Settings → General** to change the shortcut, launch Sezi at login, enable spoken feedback, manage history recording, or reopen the welcome guide. If macOS asks for approval, follow the link to Login Items.
+Open **Settings → General** to change the shortcut, launch Sezi at login, manage history recording, or reopen the welcome guide. If macOS asks for approval, follow the link to Login Items.
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/settings-dark.png">
-    <img src="docs/screenshots/settings-light.png" width="584" alt="General settings for the keyboard shortcut, login, spoken feedback and history">
+    <img src="docs/screenshots/settings-light.png" width="584" alt="General settings for the keyboard shortcut, login and history">
   </picture>
 </p>
 
@@ -123,7 +123,9 @@ By default, the build includes any optional models present in `.cactus/`. Run `S
 1. Bring the target window to the front. Press **Control–Option–Space** or choose **Open Sezi…** from the waveform menu.
 2. Check the app name in the panel. Enter a request in **Command** or choose a **Try** example to fill the input.
 3. Press **Return** to preview. Check every target, argument, and step. The model can omit a step or misinterpret a name or number.
-4. Choose **Run actions** or **Discard**. A preview can run only once.
+4. Choose **Run actions** or **Discard**. A preview can run only once and expires after two minutes. For sensitive actions such as quitting apps, reading the clipboard, interacting with controls, or entering text, review the additional prompt and choose **Run once** or **Cancel**.
+
+Use **Settings → Privacy → Add app** to block commands started from a particular application. Sezi matches the original app’s bundle identifier. This does not prevent a command started elsewhere from opening that app. The rule and confirmation dialog apply to the menu bar app only. They do not turn off wake listening or change macOS permissions.
 
 Press **Escape** to dismiss the panel. The waveform menu also lets you switch to **Control–Shift–Space**, disable the shortcut, view resource usage, or quit Sezi.
 
@@ -217,6 +219,8 @@ Install Whistle and FFmpeg, then grant microphone access. Use the panel or wavef
 | **Listen for Hey Sezi** | Say *“Hey Sezi”* on its own. Wait for the panel, then speak your command within five seconds. |
 | **Spoken feedback** | Uses the system voice for short status messages. It does not read action arguments, notes, or clipboard contents aloud. |
 
+In **Settings → Voice**, choose **Brief**, **Detailed**, or **Errors only**. Detailed feedback adds the action count and flags plans requiring extra confirmation. Adjust speech speed from 70% to 130% and choose **Test voice** to hear a sample.
+
 Wake listening starts **off** each time Sezi launches. Enabling it starts a continuous local FFmpeg stream and displays **Listening** in the menu bar. Recognition pauses during panel use, but the microphone stream remains active until you disable it or quit Sezi. Audio stays in memory.
 
 Whistle checks overlapping transcripts for the wake phrase, including the phonetic spelling *“Hey Caesy.”* Background noise and pronunciation can affect recognition. Voice commands still require review.
@@ -230,6 +234,8 @@ Open **Memory** to manage what Sezi keeps on your Mac.
 | **Preferences** | Save `browser` → `Safari`, then ask `Open my browser`. | App aliases and a preferred volume |
 | **Routines** | Save `start work` → `Open Safari then open a new tab`. | Trigger phrases and the full steps you enter |
 | **Notes** | Save a note named `project`, then ask `Recall project`. | Named text, displayed as data and never executed |
+| **Private** | Choose **Open private notes** and save a name and text. | Encrypted notes with a local Keychain key |
+| **Search** | Search for `Safari` across names and content. | No saved queries |
 | **History** | Enable **Remember completed actions**. | Up to 50 successful entries containing timestamps and action types |
 
 <p align="center">
@@ -241,10 +247,21 @@ Open **Memory** to manage what Sezi keeps on your Mac.
 
 Routine triggers ignore case and final punctuation. An exact match takes priority over a regular request. Sezi expands the routine once and presents it for review. History is optional. Disabling it stops new entries. Use **Clear history** to remove existing entries.
 
-**Session context** lasts ten minutes in memory. After opening Safari, try `Close it`. After setting the volume to 40%, try `Turn it down by 10%` to request 30%. Relative changes use the last value Sezi set, which can differ from the current system volume. The menu app and interactive CLI have separate sessions. Each one-shot CLI invocation starts fresh.
+**Search** ranks exact names first, followed by prefixes and text matches. Enable **Related results** to include similar English text when the local macOS sentence model is available. Selecting a match opens its editor. Search excludes private notes and history.
+
+**Private notes** are stored separately in `~/Library/Application Support/Sezi/PrivateNotes.sealed`. Sezi encrypts names and text with CryptoKit AES-GCM and stores the key in the local Keychain. Keep the key and file together when planning backups. Losing the key makes these notes unreadable. Opening this tab does not require a separate Sezi password. Save changes before switching tabs or leaving the app. Sezi hides private notes and discards unsaved edits when you leave. Private notes are unavailable to commands, recall, history, and spoken feedback.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/private-dark.png">
+    <img src="docs/screenshots/private-light.png" width="584" alt="Private notes before opening the encrypted local store">
+  </picture>
+</p>
+
+**Session context** tracks the last successful app and volume commands independently. Each expires ten minutes after its own update. After opening Safari, try `Close it`. After setting the volume to 40%, try `Turn it down by 10%` to request 30%. Relative changes use the last value Sezi set, which can differ from the current system volume. The menu app and interactive CLI have separate sessions. Each one-shot CLI invocation starts fresh.
 
 > [!IMPORTANT]
-> Preferences, routines, and notes share an unencrypted SQLite database at `~/Library/Application Support/Sezi/memory.sqlite3`. Avoid saving secrets. History lives in local app preferences. Previews, screenshots, window titles, clipboard results, and OCR output can also expose private information.
+> Preferences, routines, and standard notes share an unencrypted SQLite database at `~/Library/Application Support/Sezi/memory.sqlite3`. Avoid saving secrets. History lives in local app preferences. Previews, screenshots, window titles, clipboard results, and OCR output can also expose private information.
 
 ## CLI reference
 
@@ -383,6 +400,14 @@ The [Rust core](src/) handles model inference, plan validation, and execution. T
 cargo fmt --check
 cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
+```
+
+The following Swift checks exercise local search, action review, spoken feedback, and private note storage. The storage check uses an in-memory test key and a temporary file.
+
+```sh
+swiftc macos/MemorySearch.swift tests/MemorySearchTest.swift -o target/search-test && target/search-test
+swiftc macos/Feedback.swift macos/Review.swift tests/ReviewTest.swift -o target/review-test && target/review-test
+swiftc macos/PrivateNotes.swift tests/PrivateNotesTest.swift -o target/private-test && target/private-test
 ```
 
 After installing the models, include the integration tests. The [voice test](tests/voice.sh) uses the macOS Samantha voice and FFmpeg to simulate microphone input.
