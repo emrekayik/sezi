@@ -2,6 +2,7 @@ mod audio;
 #[cfg(target_os = "macos")]
 mod ax;
 mod needle;
+use needle::Intent;
 use sezi::Plan;
 use std::{
     env,
@@ -12,6 +13,7 @@ use std::{
 const HELP: &str = r#"Sezi • Local desktop assistant
 
   sezi "Please launch Chrome and turn the volume down to 40%"
+  sezi --ui "Focus the Search field"
   sezi --screen | --region
   sezi --image picture.png
   sezi --voice [seconds]
@@ -77,7 +79,7 @@ fn run() -> Result<(), String> {
         if args.next().is_some() {
             return Err("Usage: sezi --voice [seconds]".into());
         }
-        return preview(&record(&mut needle::Engine::load()?, seconds)?, false);
+        return show_intent(record(&mut needle::Engine::load()?, seconds)?);
     }
     if input == "--audio" && !execute {
         let file = args.next().ok_or("Expected a WAV file after --audio.")?;
@@ -85,7 +87,7 @@ fn run() -> Result<(), String> {
             return Err("Expected a single WAV file.".into());
         }
         let samples = audio::wav(&file)?;
-        return preview(&needle::Engine::load()?.speech_plan(&samples)?, false);
+        return show_intent(needle::Engine::load()?.speech_plan(&samples)?);
     }
     if input != "--json" {
         if execute {
@@ -93,7 +95,8 @@ fn run() -> Result<(), String> {
                 "Review the Needle preview first. Use --execute --json with the saved plan.".into(),
             );
         }
-        let prompt = if input == "--needle" {
+        let ui = input == "--ui";
+        let prompt = if matches!(input.as_str(), "--needle" | "--ui") {
             args.next().ok_or("Missing English prompt.")?
         } else if input.starts_with('-') {
             return Err(format!("Unknown option {input}. See sezi --help."));
@@ -103,7 +106,7 @@ fn run() -> Result<(), String> {
         if args.next().is_some() {
             return Err("Quote the entire prompt.".into());
         }
-        return preview(&needle::Engine::load()?.plan(&prompt)?, false);
+        return show_intent(needle::Engine::load()?.infer(&prompt, ui)?);
     }
     if args.next().is_some() {
         return Err("The --json option reads a plan from stdin.".into());
@@ -133,13 +136,16 @@ fn read_line(label: &str) -> Result<Option<String>, String> {
     Ok(Some(line.trim().to_owned()))
 }
 
-fn record(engine: &mut needle::Engine, seconds: u8) -> Result<Plan, String> {
+fn record(engine: &mut needle::Engine, seconds: u8) -> Result<Intent, String> {
     engine.load_whistle()?;
     let samples = audio::microphone(seconds)?;
     engine.speech_plan(&samples)
 }
 
-fn request(engine: &mut needle::Engine, line: &str) -> Result<Plan, String> {
+fn request(engine: &mut needle::Engine, line: &str) -> Result<Intent, String> {
+    if let Some(prompt) = line.strip_prefix("/ui ") {
+        return engine.infer(prompt, true);
+    }
     if line == "/voice" || line.starts_with("/voice ") {
         if !io::stdin().is_terminal() {
             return Err("Interactive recording requires a terminal.".into());
@@ -161,6 +167,39 @@ enum Pending {
     Accessibility(ax::Interaction),
 }
 
+#[cfg(target_os = "macos")]
+type Tree = ax::Snapshot;
+#[cfg(not(target_os = "macos"))]
+type Tree = ();
+
+fn resolve(intent: Intent, tree: Option<&Tree>) -> Result<Pending, String> {
+    match intent {
+        Intent::Desktop(plan) => Ok(Pending::Plan(plan)),
+        #[cfg(target_os = "macos")]
+        Intent::Control(control) => {
+            let current;
+            let target = if let Some(tree) = tree {
+                tree
+            } else {
+                current = ax::inspect(None, false)?;
+                &current
+            };
+            Ok(Pending::Accessibility(target.resolve(control)?))
+        }
+        #[cfg(not(target_os = "macos"))]
+        Intent::Control(_) => {
+            let _ = tree;
+            Err("Interface actions require macOS.".into())
+        }
+    }
+}
+
+fn show_intent(intent: Intent) -> Result<(), String> {
+    show(&resolve(intent, None)?)?;
+    eprintln!("Preview only. No actions executed.");
+    Ok(())
+}
+
 impl Pending {
     fn execute(self) -> Result<(), String> {
         match self {
@@ -172,11 +211,10 @@ impl Pending {
 }
 
 fn interactive() -> Result<(), String> {
-    const GUIDE: &str = "Enter an English request or /voice [seconds] to record. /screen analyzes the main display. /region lets you select an area. /image FILE analyzes a file. /ax [PID] or /menus [PID] lists controls. /press ID, /focus ID or /set ID text previews an action. /run reviews and executes the last preview. /cancel discards it. /apps lists installed apps. /quit exits.";
+    const GUIDE: &str = "Enter an English request or /voice [seconds] to record. /screen analyzes the main display. /region lets you select an area. /image FILE analyzes a file. /ui REQUEST targets a named control. /ax [PID] or /menus [PID] lists controls. /press ID, /focus ID or /set ID text previews an action. /run reviews and executes the last preview. /cancel discards it. /apps lists installed apps. /quit exits.";
     let mut engine = needle::Engine::load()?;
     let mut pending: Option<Pending> = None;
-    #[cfg(target_os = "macos")]
-    let mut snapshot: Option<ax::Snapshot> = None;
+    let mut snapshot: Option<Tree> = None;
     eprintln!("Sezi • Needle 3\n{GUIDE}");
     while let Some(line) = read_line("sezi> ")? {
         match line.as_str() {
@@ -277,10 +315,13 @@ fn interactive() -> Result<(), String> {
             }
             _ => {
                 pending = None;
-                match request(&mut engine, &line) {
+                match request(&mut engine, &line)
+                    .and_then(|intent| resolve(intent, snapshot.as_ref()))
+                {
                     Ok(plan) => {
-                        preview(&plan, false)?;
-                        pending = Some(Pending::Plan(plan));
+                        show(&plan)?;
+                        eprintln!("Preview only. Use /run to confirm.");
+                        pending = Some(plan);
                     }
                     Err(e) => eprintln!("Sezi: {e}"),
                 }

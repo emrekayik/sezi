@@ -11,11 +11,38 @@ use std::{
 };
 
 #[derive(Deserialize)]
+#[serde(
+    tag = "name",
+    content = "arguments",
+    rename_all = "snake_case",
+    deny_unknown_fields
+)]
+#[derive(Debug, PartialEq)]
+pub enum Control {
+    ClickElement { label: String },
+    FocusField { label: String },
+    SetFieldValue { label: String, value: String },
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Call {
+    Control(Control),
+    Desktop(Action),
+}
+
+#[derive(Debug, PartialEq)]
+pub enum Intent {
+    Desktop(Plan),
+    Control(Control),
+}
+
+#[derive(Deserialize)]
 struct Response {
     success: bool,
     #[serde(rename = "type")]
     kind: String,
-    function_calls: Vec<Action>,
+    function_calls: Vec<Call>,
     suppressed_calls: Vec<serde_json::Value>,
     validation: Option<Validation>,
 }
@@ -26,7 +53,7 @@ struct Validation {
     negation: bool,
 }
 
-fn decode(bytes: &[u8]) -> Result<Plan, String> {
+fn decode(bytes: &[u8]) -> Result<Intent, String> {
     let response: Response =
         serde_json::from_slice(bytes).map_err(|e| format!("Invalid Needle response: {e}"))?;
     if !response.success || response.kind != "call" || response.function_calls.is_empty() {
@@ -41,7 +68,21 @@ fn decode(bytes: &[u8]) -> Result<Plan, String> {
     {
         return Err("Needle flagged an uncertain or suppressed action. Please rephrase.".into());
     }
-    Plan::validate(response.function_calls)
+    let mut calls = response.function_calls;
+    if calls.len() == 1
+        && matches!(calls[0], Call::Control(_))
+        && let Some(Call::Control(control)) = calls.pop()
+    {
+        return Ok(Intent::Control(control));
+    }
+    let actions = calls
+        .into_iter()
+        .map(|call| match call {
+            Call::Desktop(action) => Ok(action),
+            Call::Control(_) => Err("Request one interface action at a time."),
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    Plan::validate(actions).map(Intent::Desktop)
 }
 
 pub struct Engine {
@@ -49,7 +90,9 @@ pub struct Engine {
     _weights: Vec<u8>,
     whistle: Option<Vec<u8>>,
     mirage: Option<Vec<u8>>,
-    _tools: CString,
+    tools: CString,
+    ui_tools: CString,
+    ui_mode: bool,
 }
 
 impl Engine {
@@ -81,7 +124,9 @@ impl Engine {
                 _weights: weights,
                 whistle: None,
                 mirage: None,
-                _tools: tools,
+                tools,
+                ui_tools: CString::new(include_str!("ui-tools.json")).expect("static UI tools"),
+                ui_mode: false,
             })
         }
     }
@@ -108,7 +153,7 @@ impl Engine {
         Ok(())
     }
 
-    pub fn speech_plan(&mut self, samples: &[f32]) -> Result<Plan, String> {
+    pub fn speech_plan(&mut self, samples: &[f32]) -> Result<Intent, String> {
         self.load_whistle()?;
         let mut buffer = vec![0u8; 262144];
         let count = c_int::try_from(samples.len()).map_err(|_| "Audio too long.")?;
@@ -156,7 +201,11 @@ impl Engine {
         self.plan(text)
     }
 
-    pub fn plan(&mut self, prompt: &str) -> Result<Plan, String> {
+    pub fn plan(&mut self, prompt: &str) -> Result<Intent, String> {
+        self.infer(prompt, false)
+    }
+
+    pub fn infer(&mut self, prompt: &str, ui: bool) -> Result<Intent, String> {
         if prompt.trim().is_empty() || prompt.len() > 4096 {
             return Err("Enter an English prompt of 1 to 4096 bytes.".into());
         }
@@ -181,6 +230,19 @@ impl Engine {
                 .library
                 .get::<Complete>(b"cactus_complete")
                 .map_err(|e| e.to_string())?;
+            if ui != self.ui_mode {
+                type Init =
+                    unsafe extern "C" fn(*const c_char, *const c_char, *const c_char) -> c_int;
+                let init = self
+                    .library
+                    .get::<Init>(b"cactus_init")
+                    .map_err(|e| e.to_string())?;
+                let tools = if ui { &self.ui_tools } else { &self.tools };
+                if init(c"".as_ptr(), tools.as_ptr(), null()) < 0 {
+                    return Err("Cannot switch Needle tools.".into());
+                }
+                self.ui_mode = ui;
+            }
             reset();
             if complete(
                 prompt.as_ptr(),
@@ -194,11 +256,15 @@ impl Engine {
                 return Err("Needle inference failed.".into());
             }
         }
-        decode(
+        let intent = decode(
             CStr::from_bytes_until_nul(&buffer)
                 .map_err(|_| "Truncated Cactus response.")?
                 .to_bytes(),
-        )
+        )?;
+        if ui && !matches!(intent, Intent::Control(_)) {
+            return Err("Expected an interface action.".into());
+        }
+        Ok(intent)
     }
 }
 
@@ -214,8 +280,12 @@ mod tests {
         let parse = |value: &serde_json::Value| decode(value.to_string().as_bytes());
         assert_eq!(
             parse(&valid).unwrap(),
-            Plan::from_json(r#"{"tool_calls":[{"name":"set_volume","arguments":{"percent":40}}]}"#)
+            Intent::Desktop(
+                Plan::from_json(
+                    r#"{"tool_calls":[{"name":"set_volume","arguments":{"percent":40}}]}"#
+                )
                 .unwrap()
+            )
         );
         for (path, value) in [
             ("/validation", json!(null)),

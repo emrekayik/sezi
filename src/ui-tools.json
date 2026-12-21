@@ -1,0 +1,65 @@
+[
+  {
+    "name": "click_element",
+    "description": "Click a button, link, checkbox or menu item by its visible label.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "label": {
+          "type": "string",
+          "description": "Name of the target UI control."
+        }
+      },
+      "required": [
+        "label"
+      ]
+    },
+    "triggers": [
+      "click",
+      "tap"
+    ]
+  },
+  {
+    "name": "focus_field",
+    "description": "Focus a text field by its label.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "label": {
+          "type": "string",
+          "description": "Name of the target UI control."
+        }
+      },
+      "required": [
+        "label"
+      ]
+    },
+    "triggers": [
+      "focus"
+    ]
+  },
+  {
+    "name": "set_field_value",
+    "description": "Set a named field to the supplied text.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "label": {
+          "type": "string",
+          "description": "Name of the target UI control."
+        },
+        "value": {
+          "type": "string",
+          "description": "New value to enter."
+        }
+      },
+      "required": [
+        "label",
+        "value"
+      ]
+    },
+    "triggers": [
+      "fill"
+    ]
+  }
+]

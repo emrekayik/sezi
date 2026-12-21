@@ -350,6 +350,10 @@ pub struct Interaction {
 impl Snapshot {
     pub fn prepare(&self, command: &str) -> Result<Interaction, String> {
         let (id, operation) = parse_operation(command)?;
+        self.prepare_operation(id, operation)
+    }
+
+    fn prepare_operation(&self, id: usize, operation: Operation) -> Result<Interaction, String> {
         let node = self
             .elements
             .get(id - 1)
@@ -404,6 +408,93 @@ impl Interaction {
     }
 }
 
+use crate::needle::Control;
+
+fn normalized(s: &str) -> String {
+    s.split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_lowercase()
+}
+
+fn locate<'a>(
+    nodes: impl Iterator<Item = (usize, &'a Info)>,
+    control: &Control,
+) -> Result<usize, String> {
+    let (label, roles): (_, &[&str]) = match control {
+        Control::ClickElement { label } => (
+            label,
+            &[
+                "AXButton",
+                "AXMenuItem",
+                "AXMenuBarItem",
+                "AXLink",
+                "AXCheckBox",
+                "AXRadioButton",
+                "AXPopUpButton",
+            ],
+        ),
+        Control::FocusField { label } | Control::SetFieldValue { label, .. } => {
+            (label, &["AXTextField", "AXTextArea", "AXComboBox"])
+        }
+    };
+    let label = normalized(label);
+    if label.is_empty() {
+        return Err("Missing control label.".into());
+    }
+    let mut matches = nodes.filter(|(_, node)| {
+        if !roles.contains(&node.role.as_str()) {
+            return false;
+        }
+        let candidate = normalized(&node.label);
+        if candidate.is_empty() {
+            return false;
+        }
+        let suffix = match node.role.as_str() {
+            "AXButton" | "AXRadioButton" | "AXPopUpButton" => "button",
+            "AXMenuBarItem" => "menu",
+            "AXMenuItem" => "menu item",
+            "AXLink" => "link",
+            "AXCheckBox" => "checkbox",
+            _ => "field",
+        };
+        candidate == label || label.strip_suffix(&format!(" {suffix}")) == Some(candidate.as_str())
+    });
+    let (id, node) = matches
+        .next()
+        .ok_or("No matching control. Check /ax or /menus for the exact label.")?;
+    if matches.next().is_some() {
+        return Err("Ambiguous control. Use an ID from /ax or /menus.".into());
+    }
+    if node.enabled == Some(false) {
+        return Err("The requested control is disabled.".into());
+    }
+    Ok(id)
+}
+
+impl Snapshot {
+    pub fn resolve(&self, control: Control) -> Result<Interaction, String> {
+        if self.truncated {
+            return Err("Incomplete snapshot. Inspect and choose an ID manually.".into());
+        }
+        let id = locate(self.elements.iter().map(|n| (n.id, &n.info)), &control)?;
+        let operation = match control {
+            Control::ClickElement { .. } => Operation::Press,
+            Control::FocusField { .. } => Operation::Focus,
+            Control::SetFieldValue { value, .. } => {
+                if value.trim().is_empty()
+                    || value.len() > 2048
+                    || value.chars().any(char::is_control)
+                {
+                    return Err("Expected single-line text up to 2048 bytes.".into());
+                }
+                Operation::SetText(value)
+            }
+        };
+        self.prepare_operation(id, operation)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -443,5 +534,67 @@ mod tests {
         assert!(validate_target(&button, &changed, &Operation::Press).is_err());
         assert!(validate_target(&button, &button, &Operation::SetText("hello".into())).is_err());
         assert!(validate_target(&button, &button, &Operation::Press).is_ok());
+    }
+
+    #[test]
+    fn resolve_only_unique_enabled_labels() {
+        let save = Info {
+            role: "AXButton".into(),
+            label: "Save".into(),
+            enabled: Some(true),
+            focused: None,
+        };
+        let mut other = save.clone();
+        other.label = "Save As".into();
+        let click = Control::ClickElement {
+            label: " SAVE button ".into(),
+        };
+        assert_eq!(locate([(1, &other), (2, &save)].into_iter(), &click), Ok(2));
+        assert!(locate([(1, &other)].into_iter(), &click).is_err());
+        assert!(locate([(1, &save), (2, &save)].into_iter(), &click).is_err());
+        let mut disabled = save.clone();
+        disabled.enabled = Some(false);
+        assert!(locate([(1, &disabled)].into_iter(), &click).is_err());
+        assert!(
+            locate(
+                [(1, &save)].into_iter(),
+                &Control::FocusField {
+                    label: "Save".into()
+                }
+            )
+            .is_err()
+        );
+    }
+    #[test]
+    #[ignore = "requires ./setup-needle.sh"]
+    fn real_needle_targets_named_controls() {
+        use crate::needle::{Engine, Intent};
+        let mut engine = Engine::load().unwrap();
+        for (query, role, label) in [
+            ("Click the Save button", "AXButton", "Save"),
+            ("Focus the Search field", "AXTextField", "Search"),
+            ("Fill the Name field with Alice", "AXTextField", "Name"),
+            ("Click the File menu", "AXMenuBarItem", "File"),
+        ] {
+            let Intent::Control(control) = engine.infer(query, label != "Save").unwrap() else {
+                panic!("Expected a control")
+            };
+            let node = Info {
+                role: role.into(),
+                label: label.into(),
+                enabled: Some(true),
+                focused: None,
+            };
+            assert_eq!(
+                locate([(3, &node)].into_iter(), &control),
+                Ok(3),
+                "{control:?}"
+            );
+            if label == "Name" {
+                assert!(matches!(control,Control::SetFieldValue{value,..} if value=="Alice"));
+            }
+        }
+        assert!(engine.infer("Do not click Save", true).is_err());
+        assert!(matches!(engine.plan("Open Figma"), Ok(Intent::Desktop(_))));
     }
 }

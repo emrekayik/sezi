@@ -196,3 +196,23 @@ live Accessibility references and cannot be replayed from JSON or OCR.
 Sezi checks the app, window or menu, control identity, label, state and
 supported operation before executing. Avoid entering secrets because previews
 show replacement text in the terminal.
+
+### Natural language controls
+
+In interactive mode, inspect the target with `/ax PID` or `/menus PID`, then
+ask for one control by its accessible label. With no snapshot, Sezi checks
+the focused window of the frontmost app, which may be your terminal.
+
+```text
+Click the Save button
+/ui Focus the Search field
+/ui Fill the Name field with Alice
+```
+
+The default Needle tools include clicks for typed and spoken commands.
+Use `/ui` for the dedicated click, focus and field replacement tools.
+Only a single enabled match in a complete scan can become a preview.
+If labels are missing or ambiguous, inspect again and choose a numeric ID.
+Use `/run` and confirm with `yes` after checking the application and target.
+For a one-shot preview, use `sezi --ui "Click the Save button"`.
+Interface commands cannot be saved as executable JSON.
