@@ -54,9 +54,17 @@ public func arrange(_ pid: Int32, _ command: UnsafePointer<CChar>) -> Int32 {
         }
         guard let size = AXValueCreate(.cgSize, &goal.size),
               let position = AXValueCreate(.cgPoint, &goal.origin) else { return 1 }
+        // AppKit can clamp growth to the space below the old origin.
+        // Anchor expanding windows first and shrink before moving on restore.
+        let moveFirst = goal.height > current.height || goal.width > current.width
+        let positionKey = kAXPositionAttribute as CFString
+        if moveFirst && AXUIElementSetAttributeValue(win, positionKey, position) != .success { return 1 }
+        if moveFirst { previousWindow = (win, current) }
         if layout != "center" && AXUIElementSetAttributeValue(win, kAXSizeAttribute as CFString, size) != .success { return 1 }
-        previousWindow = (win, current)
-        guard AXUIElementSetAttributeValue(win, kAXPositionAttribute as CFString, position) == .success else { return 1 }
+        if !moveFirst {
+            previousWindow = (win, current)
+            guard AXUIElementSetAttributeValue(win, positionKey, position) == .success else { return 1 }
+        }
         verify = {
             var focused: CFTypeRef?
             guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
