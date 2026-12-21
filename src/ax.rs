@@ -681,6 +681,7 @@ mod tests {
     #[ignore = "requires ./setup-needle.sh --vision"]
     fn real_needle_and_mirage_target_named_controls() {
         use crate::needle::{Engine, Intent};
+        let _exclusive = crate::needle::MODEL_TEST.lock().unwrap();
         let mut engine = Engine::load().unwrap();
         for (query, role, label) in [
             ("Click the Save button", "AXButton", "Save"),

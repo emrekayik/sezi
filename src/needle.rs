@@ -1,5 +1,7 @@
 //! One local engine per CLI process. Cactus keeps process-global model state.
 mod vision;
+#[cfg(test)]
+pub static MODEL_TEST: std::sync::Mutex<()> = std::sync::Mutex::new(());
 use libloading::Library;
 use serde::Deserialize;
 use sezi::{Action, Plan};

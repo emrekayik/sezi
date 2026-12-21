@@ -187,6 +187,7 @@ mod tests {
     #[test]
     #[ignore = "requires Needle"]
     fn real_workflow_preview() {
+        let _exclusive = crate::needle::MODEL_TEST.lock().unwrap();
         let mut engine = Engine::load().unwrap();
         let Planned::Sequence(flow) = plan(
             &mut engine,
