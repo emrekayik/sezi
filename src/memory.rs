@@ -71,10 +71,59 @@ impl Store {
         let db = Connection::open(&self.0).map_err(failure)?;
         db.execute_batch(
             "PRAGMA secure_delete=ON;
+            CREATE TABLE IF NOT EXISTS library (category TEXT NOT NULL, name TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY(category,name));
             CREATE TABLE IF NOT EXISTS preferences (name TEXT PRIMARY KEY, value TEXT NOT NULL);",
         )
         .map_err(failure)?;
         Ok(db)
+    }
+
+    pub fn records(&self, category: &str) -> Result<Entries, String> {
+        if !self.0.try_exists().map_err(failure)? {
+            return Ok(Entries::new());
+        }
+        let db = self.connect()?;
+        let mut q = db
+            .prepare("SELECT name,value FROM library WHERE category=?1")
+            .map_err(failure)?;
+        q.query_map([category], |r| Ok((r.get(0)?, r.get(1)?)))
+            .map_err(failure)?
+            .collect::<rusqlite::Result<Entries>>()
+            .map_err(failure)
+    }
+
+    pub fn edit_record(
+        &self,
+        category: &str,
+        name: &str,
+        value: Option<&str>,
+    ) -> Result<(), String> {
+        let name = name.trim().to_lowercase();
+        if name.is_empty()
+            || name.len() > 80
+            || name.chars().any(char::is_control)
+            || name.ends_with(['.', '!', '?'])
+        {
+            return Err("Use a name of 1–80 bytes without final punctuation.".into());
+        }
+        match value {
+            Some(text) => {
+                let text = text.trim();
+                if text.is_empty() || text.len() > 2048 || text.chars().any(char::is_control) {
+                    return Err("Use a single line of 1–2048 bytes.".into());
+                }
+                self.connect()?.execute("INSERT INTO library VALUES (?1,?2,?3) ON CONFLICT(category,name) DO UPDATE SET value=excluded.value",[category,&name,text]).map_err(failure)?;
+            }
+            None => {
+                self.connect()?
+                    .execute(
+                        "DELETE FROM library WHERE category=?1 AND name=?2",
+                        [category, &name],
+                    )
+                    .map_err(failure)?;
+            }
+        }
+        Ok(())
     }
 
     pub fn list(&self) -> Result<Entries, String> {
@@ -367,5 +416,30 @@ mod tests {
         }]);
         assert!(!serde_json::to_string(&context).unwrap().contains("private"));
         assert!(context.resolve("Set it to 40").is_err());
+    }
+}
+
+#[cfg(test)]
+mod library_tests {
+    use super::*;
+    #[test]
+    fn routine_survives_reopening_and_can_be_removed() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("memory.db");
+        Store(path.clone())
+            .edit_record(
+                "routines",
+                "Start work",
+                Some("Open Safari then scroll down"),
+            )
+            .unwrap();
+        let store = Store(path);
+        assert_eq!(
+            store.records("routines").unwrap()["start work"],
+            "Open Safari then scroll down"
+        );
+        assert!(store.list().unwrap().is_empty());
+        store.edit_record("routines", "Start work", None).unwrap();
+        assert!(store.records("routines").unwrap().is_empty());
     }
 }

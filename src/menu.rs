@@ -35,10 +35,12 @@ enum Request {
     },
     Memory,
     Save {
+        category: String,
         name: String,
         value: String,
     },
     Forget {
+        category: String,
         name: String,
     },
     Reset,
@@ -79,12 +81,29 @@ impl Session {
             Request::Memory | Request::Save { .. } | Request::Forget { .. } | Request::Reset => {
                 let store = crate::memory::Store::local()?;
                 match request {
-                    Request::Save { name, value } => store.save(&name, &value)?,
-                    Request::Forget { name } => store.forget(&name)?,
+                    Request::Save {
+                        category,
+                        name,
+                        value,
+                    } => match category.as_str() {
+                        "preferences" => store.save(&name, &value)?,
+                        "routines" => {
+                            agent::plan(&mut self.engine, &value, false)?;
+                            store.edit_record(&category, &name, Some(&value))?;
+                        }
+                        _ => return Err("Unknown memory category.".into()),
+                    },
+                    Request::Forget { category, name } => match category.as_str() {
+                        "preferences" => store.forget(&name)?,
+                        "routines" => store.edit_record(&category, &name, None)?,
+                        _ => return Err("Unknown memory category.".into()),
+                    },
                     Request::Reset => self.engine.context = Default::default(),
                     _ => {}
                 }
-                Ok(json!({"preferences":store.list()?,"context":self.engine.context.current()}))
+                Ok(
+                    json!({"preferences":store.list()?,"routines":store.records("routines")?,"context":self.engine.context.current()}),
+                )
             }
             Request::Verify { pid } => {
                 let Some(Review::AwaitingMirage(target, mut action)) = previous else {
@@ -130,6 +149,10 @@ impl Session {
                 } else {
                     text
                 };
+                let store = crate::memory::Store::local()?;
+                let trigger = text.trim().trim_end_matches(['.', '!', '?']).to_lowercase();
+                // Expand exactly once. Re-plan and review every invocation, including speech.
+                let text = store.records("routines")?.remove(&trigger).unwrap_or(text);
                 let intent = match agent::plan(&mut self.engine, &text, mirage)? {
                     agent::Planned::Single(intent) => intent,
                     agent::Planned::Sequence(flow) => {

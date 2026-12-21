@@ -29,7 +29,9 @@ final class Session: ObservableObject {
     var disarmEscape: () -> Void = {}
     @Published var alias = ""
     @Published var preference = ""
-    @Published var entries: [String: String] = [:]
+    @Published var category = "preferences"
+    @Published var library: [String: [String:String]] = [:]
+    var entries: [String:String] { library[category] ?? [:] }
     @Published var recent = ""
     var memoryLoaded = false
     @Published var text = ""
@@ -60,7 +62,7 @@ final class Session: ObservableObject {
 
     var panelHeight: CGFloat {
         if mode == "permissions" { return 491 }
-        if mode == "memory" { return 442 }
+        if mode == "memory" { return 494 }
         if busy { return 291 }
         return ready || !message.isEmpty ? 421 : 291
     }
@@ -115,7 +117,7 @@ final class Session: ObservableObject {
     func memory(_ command: String = "memory", name: String = "", value: String = "") {
         guard !busy else { return }
         var request = ["command": command]
-        if command == "save" || command == "forget" { request["name"] = name }
+        if command == "save" || command == "forget" { request["name"] = name; request["category"] = category }
         if command == "save" { request["value"] = value }
         guard let data = try? JSONSerialization.data(withJSONObject: request) else { return }
         let input = String(decoding: data, as: UTF8.self)
@@ -136,7 +138,7 @@ final class Session: ObservableObject {
                 if let entries = object?["preferences"] as? [String: String],
                    let context = object?["context"] as? [String: Any] {
                     self.memoryLoaded = true
-                    self.entries = entries
+                    self.library = ["preferences": entries, "routines": object?["routines"] as? [String:String] ?? [:]]
                     if command == "save" { self.alias = ""; self.preference = "" }
                     let app = context["app"] as? String
                     let level = (context["volume"] as? Int).map { "Volume \($0)%" }
