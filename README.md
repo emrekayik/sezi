@@ -34,6 +34,9 @@ Review the target and every action. **Run actions** executes the preview once.
 - **Verify with Mirage** also checks its visible label. Sezi hides the panel
   for verification. Grant Accessibility and Screen Recording to Sezi as needed.
 
+The **Try** shortcuts fill the input without running anything. Press Return
+to preview. Choose **Discard** to edit or **Run actions** to confirm.
+
 Use **Quit Sezi** from the status menu to exit. The app is ad hoc signed for
 local use. Its resources include the cached engine and installed models.
 Rebuild after model or source changes. macOS may ask for permissions again.

@@ -21,6 +21,7 @@ final class Session: ObservableObject {
     @Published var recent = ""
     var memoryLoaded = false
     @Published var text = ""
+    @Published var voicePreview = false
     @Published var mode = "command"
     @Published var message = ""
     @Published var busy = false
@@ -44,8 +45,14 @@ final class Session: ObservableObject {
         present()
     }
 
+    var panelHeight: CGFloat {
+        if mode == "memory" { return 442 }
+        if busy { return 291 }
+        return ready || !message.isEmpty ? 421 : 291
+    }
+
     func resize() {
-        let height: CGFloat = mode == "memory" || ready || !message.isEmpty ? 440 : 208
+        let height = panelHeight
         var frame = panel.frame
         frame.origin.y += (frame.height - height) / 2
         frame.size.height = height
@@ -61,6 +68,7 @@ final class Session: ObservableObject {
     func clear() {
         generation += 1
         ready = false
+        voicePreview = false
         message = ""
         error = false
         resize()
@@ -117,10 +125,12 @@ final class Session: ObservableObject {
             ready = false
             error = true
             message = "Reopen Sezi from the app you want to control."
+            resize()
             return
         }
         var request: [String: Any] = ["command": kind, "pid": target.processIdentifier]
         let executing = kind == "execute"
+        if !executing { voicePreview = voice }
         if !executing {
             request["mode"] = voice ? "voice" : mode
             request["text"] = text
@@ -155,6 +165,7 @@ final class Session: ObservableObject {
                 self.busy = false
                 guard ticket == self.generation else { return }
                 self.finish(result)
+                if !self.ready { self.voicePreview = false }
                 self.resize()
                 if hide && (!executing || self.error || !self.message.isEmpty) {
                     self.present()
@@ -203,80 +214,13 @@ final class Session: ObservableObject {
     }
 }
 
-private let buildLabel: String = {
+let buildLabel: String = {
     let info = Bundle.main.infoDictionary ?? [:]
     let version = info["CFBundleShortVersionString"] as? String ?? "dev"
     let build = info["CFBundleVersion"] as? String ?? "?"
     let revision = info["SeziRevision"] as? String ?? "local"
     return "\(version) (\(build)) · \(revision)"
 }()
-
-struct CommandView: View {
-    @ObservedObject var session: Session
-    @FocusState var editing: Bool
-    var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                Image(systemName: "waveform.circle.fill").foregroundStyle(.teal).font(.title)
-                Text("Sezi").font(.title2.bold())
-                Text(buildLabel).font(.caption).foregroundStyle(.secondary).fixedSize()
-                Spacer()
-                Text(session.target?.localizedName ?? "No active app")
-                    .foregroundStyle(.secondary).lineLimit(1)
-                Button { session.dismiss() } label: { Image(systemName: "xmark.circle.fill") }
-                    .buttonStyle(.plain).help("Dismiss").keyboardShortcut(.cancelAction)
-            }
-            Picker("Mode", selection: $session.mode) {
-                Text("Command").tag("command")
-                Text("UI control").tag("ui")
-                Text("Verify with Mirage").tag("visual")
-                Text("Memory").tag("memory")
-            }.pickerStyle(.segmented).labelsHidden().disabled(session.busy || session.ready)
-            .onChange(of: session.mode) { _, mode in
-                session.clear()
-                if mode == "memory" { session.alias = ""; session.preference = ""; session.memory() }
-                else { editing = true }
-            }
-            if session.mode == "memory" {
-                MemoryView(session: session)
-            } else {
-            HStack {
-                TextField(session.mode == "command" ? "Open Safari" : "Click the Save button", text: $session.text)
-                    .font(.system(size: 17)).textFieldStyle(.plain).focused($editing)
-                    .onSubmit { if !session.ready && !session.text.isEmpty { session.request("preview") } }
-                    .disabled(session.busy || session.ready)
-                if session.mode == "command" {
-                    Button { session.request("preview", voice:true) } label: { Image(systemName:"mic.fill") }
-                        .help("Record a five-second English command").disabled(session.busy || session.ready)
-                }
-            }.padding(12).background(.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
-            if session.ready || !session.message.isEmpty {
-                if session.ready { Text("Review before running").font(.headline) }
-                ScrollView {
-                    Text(verbatim: session.message).font(.system(.body, design: .monospaced))
-                        .foregroundStyle(session.error ? Color.red : Color.primary)
-                        .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
-                }.frame(maxHeight: 196)
-            }
-            Spacer(minLength: 0)
-            HStack {
-                if session.busy { ProgressView().controlSize(.small) }
-                Text("On-device").foregroundStyle(.secondary)
-                Spacer()
-                if session.ready {
-                    Button("Discard") { session.clear(); editing = true }
-                    Button("Run actions") { session.request("execute") }.buttonStyle(.borderedProminent)
-                } else {
-                    Button("Preview") { session.request("preview") }
-                        .buttonStyle(.borderedProminent)
-                        .disabled(session.busy || session.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                }
-            }
-            }
-        }.padding(20).frame(width: 510, height: session.mode == "memory" || session.ready || !session.message.isEmpty ? 440 : 208)
-        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in editing = !session.ready && session.mode != "memory" }
-    }
-}
 
 final class Delegate: NSObject, NSApplicationDelegate {
     let session: Session
@@ -292,7 +236,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        let panel = NSPanel(contentRect: NSRect(x:0,y:0,width:510,height:440),
+        let panel = NSPanel(contentRect: NSRect(x:0,y:0,width:CommandView.width,height:session.panelHeight),
                             styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer:false)
         panel.titleVisibility = .hidden
         panel.titlebarAppearsTransparent = true
@@ -302,7 +246,9 @@ final class Delegate: NSObject, NSApplicationDelegate {
         panel.level = .floating
         panel.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
         session.panel = panel
-        panel.contentView = NSHostingView(rootView: CommandView(session: session))
+        let host = NSHostingView(rootView: CommandView(session: session))
+        host.safeAreaRegions = []
+        panel.contentView = host
         panel.center()
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         item.button?.image = NSImage(systemSymbolName:"waveform.circle", accessibilityDescription:"Sezi")
