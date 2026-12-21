@@ -35,9 +35,11 @@ struct CommandView: View {
     var body: some View {
         VStack(spacing: 0) {
             header
-            tabs
+            if session.mode != "welcome" { tabs }
             Divider()
-            if session.mode == "settings" {
+            if session.mode == "welcome" {
+                WelcomeView(session: session)
+            } else if session.mode == "settings" {
                 SettingsView(session: session).padding(20)
             } else if session.mode == "permissions" {
                 PermissionsView().padding(20)

@@ -34,6 +34,7 @@ struct SettingsView: View {
             Text("Keep up to 50 entries on this Mac. Manage them in Memory → History.")
                 .font(.callout).foregroundStyle(.secondary)
             Spacer(minLength: 0)
+            Button("Show welcome guide…") { session.mode = "welcome" }
         }
         .toggleStyle(.switch)
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in

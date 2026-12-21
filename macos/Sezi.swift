@@ -74,6 +74,7 @@ final class Session: ObservableObject {
     }
 
     var panelHeight: CGFloat {
+        if mode == "welcome" { return 528 }
         if mode == "settings" { return 476 }
         if mode == "permissions" { return 491 }
         if mode == "memory" { return 494 }
@@ -82,7 +83,7 @@ final class Session: ObservableObject {
     }
 
     func resize() {
-        panel.level = mode == "permissions" ? .normal : .floating
+        panel.level = ["permissions", "welcome"].contains(mode) ? .normal : .floating
         let height = panelHeight
         var frame = panel.frame
         frame.origin.y += (frame.height - height) / 2
@@ -396,6 +397,11 @@ final class Delegate: NSObject, NSApplicationDelegate {
         menu.addItem(.separator())
         menu.addItem(withTitle:"Quit Sezi", action:#selector(NSApplication.terminate(_:)), keyEquivalent:"q")
         item.menu = menu
+        if !CommandLine.arguments.contains("--workflow-test"),
+           !CommandLine.arguments.contains("--smoke-test"),
+           !UserDefaults.standard.bool(forKey: "sezi.finishedWelcome") {
+            session.open(mode: "welcome")
+        }
         if CommandLine.arguments.contains("--workflow-test") {
             session.testing = true
             DispatchQueue.main.async { WorkflowTest(self.session).start() }
