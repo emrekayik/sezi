@@ -17,6 +17,25 @@ final class Session: ObservableObject {
     let usage = UsageMonitor()
     let listener = Listener()
     let models = ModelStore()
+    var scheduleChanged: () -> Void = {}
+    @Published var schedules = (try? JSONDecoder().decode([String: DailySchedule].self, from:
+        UserDefaults.standard.data(forKey: "sezi.schedules") ?? Data())) ?? [:] {
+        didSet {
+            if let data = try? JSONEncoder().encode(schedules) {
+                UserDefaults.standard.set(data, forKey: "sezi.schedules")
+            }
+            scheduleChanged()
+        }
+    }
+
+    func checkSchedules() {
+        guard !testing, !schedules.isEmpty else { return }
+        let now = Date()
+        var updated = schedules
+        for name in schedules.keys { updated[name]?.update(now: now) }
+        if updated != schedules { schedules = updated }
+    }
+
     @Published var tools = (try? JSONDecoder().decode([ToolPreset].self, from:
         UserDefaults.standard.data(forKey: "sezi.tools") ?? Data())) ?? [] {
         didSet {
@@ -186,6 +205,9 @@ final class Session: ObservableObject {
                    let context = object?["context"] as? [String: Any] {
                     self.memoryLoaded = true
                     self.library = ["preferences": entries, "notes": object?["notes"] as? [String:String] ?? [:], "routines": object?["routines"] as? [String:String] ?? [:]]
+                    if command == "forget", self.category == "routines", self.schedules[name] != nil {
+                        self.schedules.removeValue(forKey: name)
+                    }
                     if command == "save" { self.alias = ""; self.preference = "" }
                     let app = context["app"] as? String
                     let level = (context["volume"] as? Int).map { "Volume \($0)%" }
@@ -387,6 +409,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
     var item: NSStatusItem!
     private var shortcut: HotKey!
     private let choices = NSMenu()
+    private let reminders = NSMenuItem(title: "Routine reviews", action: nil, keyEquivalent: "")
     private let shortcutItem = NSMenuItem(title: "Shortcut", action: nil, keyEquivalent: "")
     private let preference = "sezi.shortcut"
     private let stop: Stop
@@ -424,6 +447,16 @@ final class Delegate: NSObject, NSApplicationDelegate {
         }.tolerance = 0.5
         let open = menu.addItem(withTitle:"Open Sezi…", action:#selector(showPanel), keyEquivalent:"")
         open.target = self
+        reminders.isHidden = true
+        menu.addItem(reminders)
+        session.scheduleChanged = { [weak self] in self?.refreshReminders() }
+        if !CommandLine.arguments.contains("--workflow-test") && !CommandLine.arguments.contains("--smoke-test") {
+            session.checkSchedules()
+            refreshReminders()
+            Timer.scheduledTimer(withTimeInterval: 15, repeats: true) { [weak self] _ in
+                self?.session.checkSchedules()
+            }.tolerance = 2
+        }
         let settings = menu.addItem(withTitle: "Settings…", action: #selector(showSettings), keyEquivalent: ",")
         settings.target = self
         let permissions = menu.addItem(withTitle: "Permissions…", action: #selector(showPermissions), keyEquivalent: "")
@@ -492,6 +525,40 @@ final class Delegate: NSObject, NSApplicationDelegate {
                 self.session.request("preview")
                 self.checkPreview(100)
             }
+        }
+    }
+
+    private func refreshReminders() {
+        let due = session.schedules.filter { $0.value.pending }.keys.sorted()
+        reminders.isHidden = due.isEmpty
+        item.button?.image = NSImage(systemSymbolName: due.isEmpty ? "waveform.circle" : "clock.badge.checkmark",
+                                    accessibilityDescription: due.isEmpty ? "Sezi" : "Sezi routine due")
+        let submenu = NSMenu()
+        for name in due {
+            let entry = submenu.addItem(withTitle: name, action: #selector(reviewRoutine(_:)), keyEquivalent: "")
+            entry.representedObject = name
+            entry.target = self
+        }
+        if !due.isEmpty {
+            submenu.addItem(.separator())
+            submenu.addItem(withTitle: "Dismiss all", action: #selector(dismissReminders), keyEquivalent: "").target = self
+        }
+        reminders.submenu = submenu
+    }
+
+    @objc private func reviewRoutine(_ sender: NSMenuItem) {
+        guard !session.busy, !session.ready, let name = sender.representedObject as? String,
+              session.schedules[name]?.pending == true else { return }
+        session.open()
+        session.text = name
+        session.schedules[name]?.dismiss()
+    }
+
+    @objc private func dismissReminders() {
+        session.schedules = session.schedules.mapValues {
+            var updated = $0
+            updated.dismiss()
+            return updated
         }
     }
 

@@ -90,6 +90,7 @@ struct MemoryView: View {
                             Text(key).fontWeight(.medium).frame(width: 118, alignment: .leading)
                             Text(session.entries[key] ?? "").foregroundStyle(.secondary).help(session.entries[key] ?? "")
                             Spacer()
+                            if routine { ScheduleButton(session: session, name: key) }
                             if routine || note {
                                 Button {
                                     session.text = note ? "Recall " + key : key
