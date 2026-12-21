@@ -9,11 +9,12 @@ use std::{
 const HELP: &str = r#"Sezi • Local desktop assistant
 
   sezi "Please launch Chrome and turn the volume down to 40%"
+  sezi --apps
   sezi [--execute] --json < plan.json
 
 Preview by default. Use --execute to run a reviewed plan on macOS.
 Needle 3 previews all prompts. The --needle flag is optional. Run ./setup-needle.sh once before use.
-Supported apps include Safari, Chrome, Finder, Spotify, Notes, Music and Calculator."#;
+Use --apps to list installed applications."#;
 
 fn run() -> Result<(), String> {
     let mut args = env::args().skip(1).peekable();
@@ -26,6 +27,12 @@ fn run() -> Result<(), String> {
     }
     let execute = args.next_if(|s| s == "--execute").is_some();
     let input = args.next().ok_or("Missing command.")?;
+    if input == "--apps" && !execute && args.peek().is_none() {
+        for path in sezi::Apps::discover().paths() {
+            println!("{}", path.display());
+        }
+        return Ok(());
+    }
     if input != "--json" {
         if execute {
             return Err(

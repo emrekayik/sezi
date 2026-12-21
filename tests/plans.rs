@@ -21,7 +21,7 @@ fn reject_invalid_plans() {
     for raw in [
         r#"{"tool_calls":[]}"#,
         r#"{"tool_calls":[{"name":"set_volume","arguments":{"percent":101}}]}"#,
-        r#"{"tool_calls":[{"name":"open_application","arguments":{"name":"Terminal"}}]}"#,
+        r#"{"tool_calls":[{"name":"open_application","arguments":{"name":"../Terminal"}}]}"#,
         r#"{"tool_calls":[{"name":"open_application","arguments":{"name":"Finder","extra":1}}]}"#,
         r#"{"tool_calls":[{"name":"shell","arguments":{}}]}"#,
     ] {
@@ -33,16 +33,13 @@ fn reject_invalid_plans() {
 }
 
 #[test]
-fn advertised_apps_are_supported() {
-    let tools: serde_json::Value = serde_json::from_str(include_str!("../src/tools.json")).unwrap();
-    let apps = tools[0]["parameters"]["properties"]["name"]["enum"]
-        .as_array()
-        .unwrap();
-    for name in apps {
-        let app: sezi::App = serde_json::from_value(name.clone()).unwrap();
-        assert!(!app.bundle_id().is_empty());
-    }
-    assert_eq!(sezi::App::Chrome.bundle_id(), "com.google.Chrome");
+fn accepts_new_app_names() {
+    assert!(
+        Plan::from_json(
+            r#"{"tool_calls":[{"name":"open_application","arguments":{"name":"Figma"}}]}"#
+        )
+        .is_ok()
+    );
 }
 
 #[test]
@@ -118,7 +115,6 @@ fn local_needle_inference() {
     );
     for prompt in [
         "Don't open Safari",
-        "Open Terminal",
         "Set volume to 150%",
         "What is the weather?",
     ] {

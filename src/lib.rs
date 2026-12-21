@@ -1,4 +1,6 @@
 //! Local command planning and the shared validation boundary for tool calls.
+mod apps;
+pub use apps::Apps;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Serialize, Deserialize, PartialEq)]
@@ -16,38 +18,13 @@ pub enum Action {
 #[derive(Debug, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct AppArgs {
-    pub name: App,
+    pub name: String,
 }
 
 #[derive(Debug, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct VolumeArgs {
     percent: u8,
-}
-
-#[derive(Debug, Serialize, Deserialize, PartialEq)]
-pub enum App {
-    Safari,
-    Chrome,
-    Finder,
-    Spotify,
-    Notes,
-    Music,
-    Calculator,
-}
-
-impl App {
-    pub fn bundle_id(&self) -> &'static str {
-        match self {
-            Self::Chrome => "com.google.Chrome",
-            Self::Safari => "com.apple.Safari",
-            Self::Finder => "com.apple.finder",
-            Self::Spotify => "com.spotify.client",
-            Self::Notes => "com.apple.Notes",
-            Self::Music => "com.apple.Music",
-            Self::Calculator => "com.apple.calculator",
-        }
-    }
 }
 
 #[derive(Debug, Serialize, PartialEq)]
@@ -72,6 +49,16 @@ impl Plan {
             return Err("A plan must contain 1 to 8 actions.".into());
         }
         for action in &tool_calls {
+            if let Action::OpenApplication(args) = action {
+                let name = &args.name;
+                if name.trim().is_empty()
+                    || name.len() > 200
+                    || name.contains(['/', '\\'])
+                    || name.chars().any(char::is_control)
+                {
+                    return Err("Expected an application name without a path.".into());
+                }
+            }
             if let Action::SetVolume(args) = action
                 && args.percent > 100
             {
@@ -82,19 +69,26 @@ impl Plan {
     }
 
     pub fn execute(&self) -> Result<(), String> {
+        let apps = Apps::discover();
+        for action in &self.tool_calls {
+            if let Action::OpenApplication(args) = action {
+                apps.resolve(&args.name)?;
+            }
+        }
         for (index, action) in self.tool_calls.iter().enumerate() {
-            execute_one(action).map_err(|error| format!("Action {} failed: {error}", index + 1))?;
+            execute_one(action, &apps)
+                .map_err(|error| format!("Action {} failed: {error}", index + 1))?;
         }
         Ok(())
     }
 }
 
 #[cfg(target_os = "macos")]
-fn execute_one(action: &Action) -> Result<(), String> {
+fn execute_one(action: &Action, apps: &Apps) -> Result<(), String> {
     use std::process::Command;
     let output = match action {
         Action::OpenApplication(args) => Command::new("/usr/bin/open")
-            .args(["-b", args.name.bundle_id()])
+            .arg(apps.resolve(&args.name)?)
             .output(),
         Action::SetVolume(args) => Command::new("/usr/bin/osascript")
             .arg("-e")
@@ -110,6 +104,6 @@ fn execute_one(action: &Action) -> Result<(), String> {
 }
 
 #[cfg(not(target_os = "macos"))]
-fn execute_one(_: &Action) -> Result<(), String> {
+fn execute_one(_: &Action, _: &Apps) -> Result<(), String> {
     Err("Execution requires macOS.".into())
 }

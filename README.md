@@ -1,8 +1,11 @@
 # Sezi
 
 A local desktop assistant for macOS. Sezi turns English requests into JSON plans.
-It can open Safari, Chrome, Finder, Spotify, Notes, Music or Calculator and set the system
-output volume to a whole number from 0 to 100.
+Run `cargo run -- --apps` to list installed applications. Sezi scans
+`/Applications`, `/System/Applications` and `~/Applications` up to two folders deep,
+plus Finder. Use the bundle filename without `.app`. Names are case insensitive.
+Chrome maps to Google Chrome. Previews can name missing apps. Execution checks
+all targets first and rejects missing or ambiguous installations.
 
 ## Try Needle 3
 

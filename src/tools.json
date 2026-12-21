@@ -4,7 +4,7 @@
     "description": "Launch a macOS application by name.",
     "parameters": {
       "type": "object",
-      "properties": {"name": {"type": "string", "enum": ["Safari", "Chrome", "Finder", "Spotify", "Notes", "Music", "Calculator"]}},
+      "properties": {"name": {"type": "string"}},
       "required": ["name"]
     }
   },
