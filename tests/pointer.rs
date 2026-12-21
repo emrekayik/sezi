@@ -40,6 +40,11 @@ fn reject_malformed_pointer_plans() {
 fn real_pointer_prompts_round_trip_without_execution() {
     for (prompt, name, arg) in [
         (
+            "Move the window to the left half",
+            "arrange_window",
+            serde_json::json!({"layout":"left"}),
+        ),
+        (
             "Open YouTube, search for Rust tutorials and play a random video",
             "search_youtube_and_play_random",
             serde_json::json!({"query":"Rust tutorials"}),

@@ -1,0 +1,5 @@
+[{
+  "name":"arrange_window",
+  "description":"Move or resize the active window.",
+  "parameters":{"type":"object","properties":{"layout":{"type":"string","enum":["left","right","maximize","center","restore"]}},"required":["layout"]}
+}]

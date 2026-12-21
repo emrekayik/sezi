@@ -167,6 +167,22 @@ extern "C" fn submit(input: *const c_char, reply: Reply) {
     reply(output.as_ptr());
 }
 
+type Window = extern "C" fn(i32, *const c_char) -> i32;
+static WINDOW: OnceLock<Window> = OnceLock::new();
+pub fn arrange(pid: i32, layout: &str) -> Result<(), String> {
+    let layout = CString::new(layout).map_err(|_| "Invalid layout.")?;
+    let apply = WINDOW
+        .get()
+        .ok_or("Use the Sezi menu app for window layouts.")?;
+    match apply(pid, layout.as_ptr()) {
+        0 => Ok(()),
+        2 => Err("No previous layout for this window.".into()),
+        _ => Err(
+            "Cannot arrange the active window. Check Accessibility and window size limits.".into(),
+        ),
+    }
+}
+
 pub fn run(contents: &Path) -> Result<(), String> {
     let (tx, rx) = mpsc::channel::<Message>();
     WORKER.set(tx).map_err(|_| "Worker already started.")?;
@@ -188,6 +204,10 @@ pub fn run(contents: &Path) -> Result<(), String> {
     unsafe {
         let lib = libloading::Library::new(contents.join("Frameworks/SeziUI.dylib"))
             .map_err(|e| e.to_string())?;
+        let _ = WINDOW.set(
+            *lib.get::<Window>(b"sezi_window")
+                .map_err(|e| e.to_string())?,
+        );
         let start = lib
             .get::<unsafe extern "C" fn(Submit, extern "C" fn(), extern "C" fn() -> u32)>(
                 b"sezi_start_v3",

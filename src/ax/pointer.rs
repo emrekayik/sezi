@@ -34,6 +34,9 @@ pub enum Gesture {
     deny_unknown_fields
 )]
 pub enum Task {
+    ArrangeWindow {
+        layout: String,
+    },
     FindYoutubeVideo {
         topic: String,
     },
@@ -67,6 +70,14 @@ impl PointerPlan {
     pub fn validate(&self) -> Result<(), String> {
         let valid = |x: i32, y: i32| x.unsigned_abs() <= 100000 && y.unsigned_abs() <= 100000;
         match &self.tool_calls[0] {
+            Task::ArrangeWindow { layout }
+                if !matches!(
+                    layout.as_str(),
+                    "left" | "right" | "maximize" | "center" | "restore"
+                ) =>
+            {
+                Err("Unknown window layout.".into())
+            }
             Task::FindYoutubeVideo { topic }
             | Task::SearchYoutubeAndPlayRandom { query: topic }
                 if topic.trim().is_empty()
@@ -94,6 +105,10 @@ impl PointerPlan {
         };
         let [task] = self.tool_calls;
         match task {
+            Task::ArrangeWindow { layout } => {
+                check_stop()?;
+                crate::menu::arrange(pid.ok_or("Use the menu app for window layouts.")?, &layout)?;
+            }
             Task::SearchYoutubeAndPlayRandom { query } => {
                 return youtube::open_results(pid, &query).map(|s| vec![s]);
             }
