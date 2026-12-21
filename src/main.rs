@@ -277,7 +277,6 @@ impl Pending {
         engine: &mut needle::Engine,
         target: Option<i32>,
     ) -> Result<Vec<String>, String> {
-        engine.context = Default::default();
         match self {
             #[cfg(target_os = "macos")]
             Self::Pointer(task) => task.execute(target),
@@ -498,5 +497,23 @@ fn main() -> ExitCode {
             eprintln!("Sezi: {error}");
             ExitCode::FAILURE
         }
+    }
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod execution_tests {
+    use super::*;
+
+    #[test]
+    #[ignore = "requires Needle"]
+    fn read_only_plan_keeps_previous_targets() {
+        let _exclusive = needle::MODEL_TEST.lock().unwrap();
+        let mut engine = needle::Engine::load().unwrap();
+        engine
+            .context
+            .completed(&[sezi::Action::SetVolume { percent: 40 }]);
+        let plan = Plan::validate(vec![sezi::Action::ListApplications {}]).unwrap();
+        Pending::Plan(plan).execute(&mut engine, None).unwrap();
+        assert!(engine.context.resolve("Turn it down by 10%").is_ok());
     }
 }
