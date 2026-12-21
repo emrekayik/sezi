@@ -203,6 +203,14 @@ final class Session: ObservableObject {
     }
 }
 
+private let buildLabel: String = {
+    let info = Bundle.main.infoDictionary ?? [:]
+    let version = info["CFBundleShortVersionString"] as? String ?? "dev"
+    let build = info["CFBundleVersion"] as? String ?? "?"
+    let revision = info["SeziRevision"] as? String ?? "local"
+    return "\(version) (\(build)) · \(revision)"
+}()
+
 struct CommandView: View {
     @ObservedObject var session: Session
     @FocusState var editing: Bool
@@ -211,6 +219,7 @@ struct CommandView: View {
             HStack {
                 Image(systemName: "waveform.circle.fill").foregroundStyle(.teal).font(.title)
                 Text("Sezi").font(.title2.bold())
+                Text(buildLabel).font(.caption).foregroundStyle(.secondary).fixedSize()
                 Spacer()
                 Text(session.target?.localizedName ?? "No active app")
                     .foregroundStyle(.secondary).lineLimit(1)
@@ -299,6 +308,8 @@ final class Delegate: NSObject, NSApplicationDelegate {
         item.button?.image = NSImage(systemSymbolName:"waveform.circle", accessibilityDescription:"Sezi")
         item.button?.toolTip = "Sezi"
         let menu = NSMenu()
+        menu.addItem(withTitle: "Sezi " + buildLabel, action: nil, keyEquivalent: "")
+        menu.addItem(.separator())
         let open = menu.addItem(withTitle:"Open Sezi…", action:#selector(showPanel), keyEquivalent:"")
         open.target = self
         shortcut = HotKey { [weak self] in
