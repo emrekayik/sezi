@@ -46,8 +46,16 @@ work without either dependency.
 ```sh
 brew install ffmpeg
 ./setup-needle.sh --voice
+cargo run -- --voice
+cargo run -- --voice 8
 cargo run -- --audio command.wav
 ```
+
+On macOS, `--voice` captures one English command from the default microphone
+through FFmpeg AVFoundation. Speak after the listening message. The default
+is five seconds. Choose 1–30 seconds. Allow microphone access for the terminal
+if macOS prompts you. Sezi keeps microphone samples in memory and stops
+recording after each request. Use `--audio` to skip the microphone.
 
 Use a local WAV file between 0.25 and 30 seconds long. FFmpeg converts the audio
 to 16 kHz mono in memory. Whistle transcribes it locally in English and Needle 3
@@ -63,6 +71,7 @@ Run `cargo run -- -i` or `sezi --interactive` after setup. Needle loads once
 and resets its context before each request. Enter a prompt such as
 `What apps are running?` to preview the JSON plan.
 
+- `/voice` records five seconds. Use `/voice 8` for eight seconds.
 - `/run` shows the last plan again. Type `yes` to execute it once.
 - `/cancel` clears the preview. A new request also clears it, even on failure.
 - `/apps` lists installed bundles. `/help` shows commands. `/quit` exits.

@@ -10,6 +10,7 @@ use std::{
 const HELP: &str = r#"Sezi • Local desktop assistant
 
   sezi "Please launch Chrome and turn the volume down to 40%"
+  sezi --voice [seconds]
   sezi --audio command.wav
   sezi --interactive | -i
   sezi --apps
@@ -17,6 +18,7 @@ const HELP: &str = r#"Sezi • Local desktop assistant
 
 Preview by default. Use --execute to run a reviewed plan on macOS.
 Needle 3 previews all prompts. The --needle flag is optional. Run ./setup-needle.sh once before use.
+Voice requires FFmpeg and ./setup-needle.sh --voice. Recording defaults to 5 seconds.
 Use --apps to list installed applications."#;
 
 fn run() -> Result<(), String> {
@@ -38,6 +40,13 @@ fn run() -> Result<(), String> {
             println!("{}", path.display());
         }
         return Ok(());
+    }
+    if input == "--voice" && !execute {
+        let seconds = audio::duration(args.next().as_deref())?;
+        if args.next().is_some() {
+            return Err("Usage: sezi --voice [seconds]".into());
+        }
+        return preview(&record(&mut needle::Engine::load()?, seconds)?, false);
     }
     if input == "--audio" && !execute {
         let file = args.next().ok_or("Expected a WAV file after --audio.")?;
@@ -93,8 +102,28 @@ fn read_line(label: &str) -> Result<Option<String>, String> {
     Ok(Some(line.trim().to_owned()))
 }
 
+fn record(engine: &mut needle::Engine, seconds: u8) -> Result<Plan, String> {
+    engine.load_whistle()?;
+    let samples = audio::microphone(seconds)?;
+    engine.speech_plan(&samples)
+}
+
+fn request(engine: &mut needle::Engine, line: &str) -> Result<Plan, String> {
+    if line == "/voice" || line.starts_with("/voice ") {
+        if !io::stdin().is_terminal() {
+            return Err("Interactive recording requires a terminal.".into());
+        }
+        let seconds = audio::duration(line.split_once(' ').map(|(_, s)| s.trim()))?;
+        return record(engine, seconds);
+    }
+    if line.starts_with('/') {
+        return Err("Unknown command. Try /help.".into());
+    }
+    engine.plan(line)
+}
+
 fn interactive() -> Result<(), String> {
-    const GUIDE: &str = "Enter an English request. /run reviews and executes the last preview. /cancel discards it. /apps lists installed apps. /quit exits.";
+    const GUIDE: &str = "Enter an English request or /voice [seconds] to record. /run reviews and executes the last preview. /cancel discards it. /apps lists installed apps. /quit exits.";
     let mut engine = needle::Engine::load()?;
     let mut pending: Option<Plan> = None;
     eprintln!("Sezi • Needle 3\n{GUIDE}");
@@ -138,11 +167,7 @@ fn interactive() -> Result<(), String> {
             }
             _ => {
                 pending = None;
-                if line.starts_with('/') {
-                    eprintln!("Unknown command. Try /help.");
-                    continue;
-                }
-                match engine.plan(&line) {
+                match request(&mut engine, &line) {
                     Ok(plan) => {
                         preview(&plan, false)?;
                         pending = Some(plan);

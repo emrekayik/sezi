@@ -23,6 +23,82 @@ pub fn wav(path: &str) -> Result<Vec<f32>, String> {
     convert(cmd)
 }
 
+pub fn duration(value: Option<&str>) -> Result<u8, String> {
+    value
+        .unwrap_or("5")
+        .parse::<u8>()
+        .ok()
+        .filter(|s| (1..=30).contains(s))
+        .ok_or_else(|| "Choose a recording duration of 1 to 30 whole seconds.".into())
+}
+
+pub fn microphone(seconds: u8) -> Result<Vec<f32>, String> {
+    if !cfg!(target_os = "macos") {
+        return Err("Microphone capture requires macOS.".into());
+    }
+    eprintln!("Listening for {seconds} seconds. Speak now.");
+    let mut cmd = ffmpeg();
+    cmd.args([
+        "-f",
+        "avfoundation",
+        "-i",
+        ":default",
+        "-t",
+        &seconds.to_string(),
+    ]);
+    capture(cmd, seconds)
+}
+
+// A device waiting for permission may never supply timestamps for FFmpeg's -t.
+fn capture(mut cmd: Command, seconds: u8) -> Result<Vec<f32>, String> {
+    use std::{
+        io::Read,
+        process::Stdio,
+        thread,
+        time::{Duration, Instant},
+    };
+    let mut child = cmd
+        .args(PCM)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("Cannot start FFmpeg. Install it with brew install ffmpeg. {e}"))?;
+    let stdout = child.stdout.take().expect("piped audio");
+    let reader = thread::spawn(move || {
+        let mut bytes = Vec::new();
+        stdout
+            .take((RATE * MAX_SECONDS * 4 + 1) as u64)
+            .read_to_end(&mut bytes)?;
+        Ok::<_, std::io::Error>(bytes)
+    });
+    let deadline = Instant::now() + Duration::from_secs(u64::from(seconds) + 10);
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) if Instant::now() < deadline => thread::sleep(Duration::from_millis(40)),
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(
+                    "Microphone timed out. Check macOS microphone access and retry.".into(),
+                );
+            }
+        }
+    };
+    let bytes = reader
+        .join()
+        .map_err(|_| "Audio reader failed.")?
+        .map_err(|e| e.to_string())?;
+    if !status.success() {
+        return Err(
+            "Recording failed. Check the default input and macOS microphone access.".into(),
+        );
+    }
+    decode(&bytes)
+}
+
+const PCM: [&str; 7] = ["-ac", "1", "-ar", "16000", "-f", "f32le", "pipe:1"];
+
 fn ffmpeg() -> Command {
     let mut cmd = Command::new("ffmpeg");
     cmd.args(["-nostdin", "-hide_banner", "-loglevel", "error", "-xerror"]);
@@ -31,7 +107,7 @@ fn ffmpeg() -> Command {
 
 fn convert(mut cmd: Command) -> Result<Vec<f32>, String> {
     let output = cmd
-        .args(["-ac", "1", "-ar", "16000", "-f", "f32le", "pipe:1"])
+        .args(PCM)
         .output()
         .map_err(|e| format!("Cannot start FFmpeg. Install it with brew install ffmpeg. {e}"))?;
     if !output.status.success() {
@@ -68,6 +144,15 @@ fn decode(bytes: &[u8]) -> Result<Vec<f32>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn limits_recording_time() {
+        assert_eq!(duration(None).unwrap(), 5);
+        assert_eq!(duration(Some("30")).unwrap(), 30);
+        for invalid in ["0", "31", "-1", "1.5", "5 extra"] {
+            assert!(duration(Some(invalid)).is_err());
+        }
+    }
+
     #[test]
     fn rejects_silence_invalid_and_oversized_input() {
         for bytes in [
