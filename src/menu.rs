@@ -43,13 +43,7 @@ impl Session {
                 if pid != target {
                     return Err("The target application changed.".into());
                 }
-                let result = match action {
-                    Pending::Plan(plan) => plan.execute_for(Some(target))?.join("\n"),
-                    Pending::Accessibility(control) => {
-                        control.execute(&mut self.engine)?;
-                        String::new()
-                    }
-                };
+                let result = action.execute(&mut self.engine, Some(target))?.join("\n");
                 Ok(json!({"result":result}))
             }
             Request::Preview { pid, mode, text } => {

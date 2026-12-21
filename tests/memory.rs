@@ -40,3 +40,33 @@ fn cli_preferences_drive_validated_needle_previews() {
     assert!(!run(&["Open my browser"]).status.success());
     assert_eq!(ok(&["--forget-all"]), serde_json::json!({}));
 }
+
+#[test]
+#[ignore = "requires ./setup-needle.sh"]
+fn previews_do_not_seed_context() {
+    use std::{io::Write, process::Stdio};
+    let mut child = Command::new(env!("CARGO_BIN_EXE_sezi"))
+        .arg("-i")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(b"Open Safari\n/cancel\nClose it\n/context\nOpen Finder\n/reset\n/run\n/quit\n")
+        .unwrap();
+    let out = child.wait_with_output().unwrap();
+    let status = String::from_utf8(out.stderr).unwrap();
+    assert!(out.status.success());
+    assert!(status.contains("No recent app."));
+    assert!(status.contains("No pending preview."));
+    let results = serde_json::Deserializer::from_slice(&out.stdout)
+        .into_iter::<Value>()
+        .collect::<Result<Vec<_>, _>>()
+        .unwrap();
+    assert_eq!(results.len(), 3);
+    assert_eq!(results[1], serde_json::json!({"app":null,"volume":null}));
+}

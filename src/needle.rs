@@ -85,6 +85,7 @@ fn decode(bytes: &[u8]) -> Result<Intent, String> {
 }
 
 pub struct Engine {
+    pub context: crate::memory::Context,
     library: Library,
     _weights: Vec<u8>,
     whistle: Option<Vec<u8>>,
@@ -125,6 +126,7 @@ impl Engine {
                 return Err("Cactus could not initialize the tools.".into());
             }
             Ok(Self {
+                context: Default::default(),
                 library: lib,
                 _weights: weights,
                 whistle: None,
@@ -217,7 +219,7 @@ impl Engine {
         let reference = if ui {
             None
         } else {
-            crate::memory::resolve(prompt)?
+            self.context.resolve(prompt)?
         };
         let expanded = reference.as_ref().map(|r| r.prompt());
         let prompt = expanded.as_deref().unwrap_or(prompt);
@@ -280,7 +282,7 @@ impl Engine {
             && !matches!(&intent,Intent::Desktop(plan) if expected.matches(plan.actions()))
         {
             return Err(
-                "Needle returned a different action for the saved preference. Please rephrase."
+                "Needle returned a different action for the resolved reference. Please rephrase."
                     .into(),
             );
         }

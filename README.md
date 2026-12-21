@@ -300,3 +300,20 @@ to delete all preferences. Saving the same name updates it. Commands like
 a different target or extra actions and still requires review for execution.
 No command history, audio, screenshots, OCR, clipboard or field contents
 are written to the memory database.
+
+### Follow-up commands
+
+The interactive terminal and the menu app each keep their own ten-minute
+context in RAM. After a successful plan, Sezi retains only the last application
+name and explicit volume in that plan. Other successful actions clear previous
+targets. Previews never update them.
+
+- After running “Open Safari”, preview “Close it” or “Open it again”.
+- After running “Set volume to 40 percent”, preview “Turn it down by 10%”
+  to request 30 percent. Changes use percentage points relative to the last
+  value Sezi set. They do not read the current system volume.
+- Use `/context` to inspect the session and `/reset` to clear context,
+  UI selection and pending actions. Saved preferences survive a reset.
+
+These references also work with English voice input. A new one-shot CLI
+process has no session context. Every follow-up still needs its own approval.

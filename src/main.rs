@@ -257,17 +257,33 @@ fn visual(
 }
 
 impl Pending {
-    fn execute(self, _engine: &mut needle::Engine) -> Result<(), String> {
+    fn execute(
+        self,
+        engine: &mut needle::Engine,
+        target: Option<i32>,
+    ) -> Result<Vec<String>, String> {
+        engine.context = Default::default();
         match self {
-            Self::Plan(plan) => plan.execute(),
+            Self::Plan(plan) => {
+                #[cfg(target_os = "macos")]
+                let results = plan.execute_for(target)?;
+                #[cfg(not(target_os = "macos"))]
+                let results = {
+                    let _ = target;
+                    plan.execute()?;
+                    Vec::new()
+                };
+                engine.context.completed(plan.actions());
+                Ok(results)
+            }
             #[cfg(target_os = "macos")]
-            Self::Accessibility(action) => action.execute(_engine),
+            Self::Accessibility(action) => action.execute(engine).map(|_| Vec::new()),
         }
     }
 }
 
 fn interactive() -> Result<(), String> {
-    const GUIDE: &str = "Enter an English request or /voice [seconds] to record. /screen analyzes the main display. /region lets you select an area. /image FILE analyzes a file. /visual REQUEST verifies the target with Mirage. /ui REQUEST targets a named control. /ax [PID] or /menus [PID] lists controls. /press ID, /focus ID or /set ID text previews an action. /memory lists saved preferences. /remember NAME VALUE saves one. /forget NAME deletes it. /run reviews and executes the last preview. /cancel discards it. /apps lists installed apps. /quit exits.";
+    const GUIDE: &str = "Enter an English request or /voice [seconds] to record. /screen analyzes the main display. /region lets you select an area. /image FILE analyzes a file. /visual REQUEST verifies the target with Mirage. /ui REQUEST targets a named control. /ax [PID] or /menus [PID] lists controls. /press ID, /focus ID or /set ID text previews an action. /context shows recent targets. /reset clears session context. /memory lists saved preferences. /remember NAME VALUE saves one. /forget NAME deletes it. /run reviews and executes the last preview. /cancel discards it. /apps lists installed apps. /quit exits.";
     let mut engine = needle::Engine::load()?;
     let mut pending: Option<Pending> = None;
     let mut snapshot: Option<Tree> = None;
@@ -289,6 +305,13 @@ fn interactive() -> Result<(), String> {
                     Ok(entries) => show(&entries)?,
                     Err(error) => eprintln!("Sezi: {error}"),
                 }
+            }
+            "/context" => show(engine.context.current())?,
+            "/reset" => {
+                pending = None;
+                snapshot = None;
+                engine.context = Default::default();
+                eprintln!("Session context cleared.");
             }
             "/apps" => {
                 for path in sezi::Apps::discover().paths() {
@@ -393,8 +416,8 @@ fn interactive() -> Result<(), String> {
                 {
                     snapshot = None;
                 }
-                match plan.execute(&mut engine) {
-                    Ok(()) => eprintln!("Actions completed."),
+                match plan.execute(&mut engine, None) {
+                    Ok(_) => eprintln!("Actions completed."),
                     Err(e) => eprintln!("Sezi: {e}"),
                 }
             }

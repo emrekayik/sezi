@@ -167,43 +167,129 @@ impl Reference {
     }
 }
 
-pub fn resolve(prompt: &str) -> Result<Option<Reference>, String> {
-    let text = prompt
-        .trim()
-        .trim_end_matches(['.', '!', '?'])
-        .to_ascii_lowercase();
-    let text = text.strip_prefix("please ").unwrap_or(&text);
-    let (alias, op): (&str, fn(String) -> Reference) = if let Some(alias) = text
-        .strip_prefix("open my ")
-        .or_else(|| text.strip_prefix("launch my "))
-    {
-        (alias, Reference::Open)
-    } else if let Some(alias) = text
-        .strip_prefix("close my ")
-        .or_else(|| text.strip_prefix("quit my "))
-    {
-        (alias, Reference::Close)
-    } else if matches!(
-        text,
-        "restore my volume" | "set my usual volume" | "use my usual volume"
-    ) {
-        let entries = Store::local()?.list()?;
-        let volume = entries
-            .get("volume")
-            .ok_or("Save your volume first with /remember volume 40.")?;
-        return Ok(Some(Reference::Volume(volume.parse().map_err(failure)?)));
-    } else {
-        return Ok(None);
-    };
-    let name = key(alias)?;
-    if name == "volume" {
-        return Err("Use Restore my volume.".into());
+use std::time::{Duration, Instant};
+
+#[derive(Default, serde::Serialize)]
+pub struct Context {
+    app: Option<String>,
+    volume: Option<u8>,
+    #[serde(skip)]
+    updated: Option<Instant>,
+}
+
+impl Context {
+    pub fn completed(&mut self, actions: &[Action]) {
+        *self = Self::default();
+        for action in actions {
+            match action {
+                Action::OpenApplication { name } | Action::QuitApplication { name } => {
+                    self.app = Some(name.clone())
+                }
+                Action::SetVolume { percent } => self.volume = Some(*percent),
+                _ => {}
+            }
+        }
+        self.updated = Some(Instant::now());
     }
-    let app = Store::local()?
-        .list()?
-        .remove(&name)
-        .ok_or_else(|| format!("No saved app named {name}. Use /remember {name} APP."))?;
-    Ok(Some(op(app)))
+
+    pub fn current(&mut self) -> &Self {
+        if self
+            .updated
+            .is_some_and(|at| at.elapsed() >= Duration::from_secs(600))
+        {
+            *self = Self::default();
+        }
+        self
+    }
+
+    pub fn resolve(&mut self, prompt: &str) -> Result<Option<Reference>, String> {
+        let text = prompt
+            .trim()
+            .trim_end_matches(['.', '!', '?'])
+            .to_ascii_lowercase();
+        let text = text.strip_prefix("please ").unwrap_or(&text);
+        let context = self.current();
+        match text {
+            "close it" | "quit it" | "open it" | "reopen it" | "open it again" => {
+                let app = context
+                    .app
+                    .clone()
+                    .ok_or("No recent app. Name the application first.")?;
+                return Ok(Some(if matches!(text, "close it" | "quit it") {
+                    Reference::Close(app)
+                } else {
+                    Reference::Open(app)
+                }));
+            }
+            "repeat that" | "do it again" => {
+                return Err(
+                    "Specify an app or volume change. Other actions cannot be repeated implicitly."
+                        .into(),
+                );
+            }
+            _ => {}
+        }
+        for (prefix, direction) in [
+            ("set it to ", 0),
+            ("turn it up by ", 1),
+            ("turn it down by ", -1),
+        ] {
+            if let Some(value) = text.strip_prefix(prefix) {
+                let base = context
+                    .volume
+                    .ok_or("No recent volume. Set an explicit volume first.")?;
+                let amount = value
+                    .strip_suffix(" percent")
+                    .or_else(|| value.strip_suffix('%'))
+                    .unwrap_or(value)
+                    .trim()
+                    .parse::<u8>()
+                    .ok()
+                    .filter(|v| *v <= 100)
+                    .ok_or("Expected a percentage from 0 to 100.")?;
+                let volume = if direction == 0 {
+                    amount as i16
+                } else {
+                    base as i16 + direction * amount as i16
+                };
+                if !(0..=100).contains(&volume) {
+                    return Err("The requested volume would be outside 0 to 100.".into());
+                }
+                return Ok(Some(Reference::Volume(volume as u8)));
+            }
+        }
+        let (alias, op): (&str, fn(String) -> Reference) = if let Some(alias) = text
+            .strip_prefix("open my ")
+            .or_else(|| text.strip_prefix("launch my "))
+        {
+            (alias, Reference::Open)
+        } else if let Some(alias) = text
+            .strip_prefix("close my ")
+            .or_else(|| text.strip_prefix("quit my "))
+        {
+            (alias, Reference::Close)
+        } else if matches!(
+            text,
+            "restore my volume" | "set my usual volume" | "use my usual volume"
+        ) {
+            let entries = Store::local()?.list()?;
+            let volume = entries
+                .get("volume")
+                .ok_or("Save your volume first with /remember volume 40.")?;
+            return Ok(Some(Reference::Volume(volume.parse().map_err(failure)?)));
+        } else {
+            return Ok(None);
+        };
+        let name = key(alias)?;
+        if name == "volume" {
+            return Err("Use Restore my volume.".into());
+        }
+        let app = Store::local()?
+            .list()?
+            .remove(&name)
+            .ok_or_else(|| format!("No saved app named {name}. Use /remember {name} APP."))?;
+        Ok(Some(op(app)))
+    }
 }
 
 #[cfg(test)]
@@ -248,5 +334,38 @@ mod tests {
         assert!(!open.matches(&[Action::QuitApplication {
             name: "Safari".into()
         }]));
+    }
+
+    #[test]
+    fn context_tracks_only_successful_app_and_volume_targets() {
+        let mut context = Context::default();
+        assert!(context.resolve("Close it").is_err());
+        context.completed(&[
+            Action::OpenApplication {
+                name: "Safari".into(),
+            },
+            Action::SetVolume { percent: 35 },
+        ]);
+        assert_eq!(
+            context.resolve("Close it.").unwrap().unwrap().prompt(),
+            "Close Safari"
+        );
+        assert_eq!(
+            context
+                .resolve("Turn it up by 10%")
+                .unwrap()
+                .unwrap()
+                .prompt(),
+            "Set the volume to 45 percent"
+        );
+        assert!(context.resolve("Turn it down by 80%").is_err());
+        assert!(context.resolve("Type close it").unwrap().is_none());
+        context.updated = Some(Instant::now() - Duration::from_secs(601));
+        assert!(context.resolve("Open it again").is_err());
+        context.completed(&[Action::TypeText {
+            text: "private".into(),
+        }]);
+        assert!(!serde_json::to_string(&context).unwrap().contains("private"));
+        assert!(context.resolve("Set it to 40").is_err());
     }
 }
