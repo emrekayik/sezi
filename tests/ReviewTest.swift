@@ -21,6 +21,12 @@ import Foundation
             precondition(review.decision(approval: review.id, now: now.advanced(by: .seconds(121))) == .expired)
             precondition(!review.risks.joined().contains("PRIVATE"))
         }
-        print("Review checks passed.")
+        let combined = Review(preview: ["tool_calls": [["name":"set_volume"], ["name":"type_text", "arguments":["text":"PRIVATE"]]]])
+        precondition(FeedbackStyle.errors.status(failed: false, executing: true, review: combined) == nil)
+        precondition(FeedbackStyle.errors.status(failed: true, executing: true, review: combined) != nil)
+        precondition(FeedbackStyle.detailed.status(failed: false, executing: true, review: combined) == "2 actions completed.")
+        precondition(FeedbackStyle.detailed.status(failed: false, executing: false, review: combined) == "2 actions ready for review. Extra confirmation required.")
+        precondition(FeedbackStyle.detailed.status(failed: false, executing: false, review: nil) == "Your result is ready in the panel.")
+        print("Review and spoken feedback checks passed.")
     }
 }

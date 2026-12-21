@@ -41,6 +41,7 @@ final class Listener: ObservableObject {
             session.open(mode: "permissions")
             return
         }
+        session.speaker.stopSpeaking(at: .immediate)
         let proc = Process(), pipe = Pipe()
         guard let path = ["/opt/homebrew/bin/ffmpeg","/usr/local/bin/ffmpeg"].first(where: FileManager.default.isExecutableFile) else {
             fail("Install FFmpeg to use voice commands.")

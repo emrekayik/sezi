@@ -14,9 +14,11 @@ struct SettingsView: View {
                 Text("General").tag("General")
                 Text("Models").tag("Models")
                 Text("Privacy").tag("Privacy")
+                Text("Voice").tag("Voice")
             }.labelsHidden().pickerStyle(.segmented)
             if section == "Models" { ModelsView(store: session.models) }
             else if section == "Privacy" { PrivacySettings(session: session) }
+            else if section == "Voice" { VoiceSettings(session: session) }
             else { ScrollView { general } }
         }
     }
@@ -39,11 +41,6 @@ struct SettingsView: View {
                 Button("Approve in Login Items…") { SMAppService.openSystemSettingsLoginItems() }
             }
             if !failure.isEmpty { Text(failure).font(.callout).foregroundStyle(.red) }
-            Divider()
-            Toggle("Spoken feedback", isOn: Binding(get: { session.spokenFeedback },
-                                                     set: { _ in session.changeSpeech() }))
-            Text("Hear status updates in English. This does not turn on the microphone.")
-                .font(.callout).foregroundStyle(.secondary)
             Divider()
             Toggle("Remember completed actions", isOn: $session.keepHistory)
             Text("Keep up to 50 entries on this Mac. Manage them in Memory → History.")

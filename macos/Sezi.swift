@@ -23,11 +23,19 @@ final class Session: ObservableObject {
     var selectShortcut: (HotKey.Choice) -> Void = { _ in }
     var changeSpeech: () -> Void = {}
     @Published var spokenFeedback = UserDefaults.standard.bool(forKey: "sezi.speak")
+    @Published var feedbackStyle = FeedbackStyle(rawValue: UserDefaults.standard.string(forKey: "sezi.feedbackStyle") ?? "") ?? .brief {
+        didSet { UserDefaults.standard.set(feedbackStyle.rawValue, forKey: "sezi.feedbackStyle") }
+    }
+    @Published var speechRate = UserDefaults.standard.object(forKey: "sezi.speechRate") as? Double ?? 1.0 {
+        didSet { UserDefaults.standard.set(speechRate, forKey: "sezi.speechRate") }
+    }
+
     func announce(_ text: String) {
         guard spokenFeedback else { return }
         speaker.stopSpeaking(at: .immediate)
         let phrase = AVSpeechUtterance(string: text)
         phrase.voice = AVSpeechSynthesisVoice(language: "en-US")
+        phrase.rate = AVSpeechUtteranceDefaultSpeechRate * Float(min(1.3, max(0.7, speechRate)))
         speaker.speak(phrase)
     }
     @Published var blockedApps = UserDefaults.standard.dictionary(forKey: "sezi.blockedApps") as? [String: String] ?? [:] {
@@ -215,6 +223,7 @@ final class Session: ObservableObject {
         let executing = kind == "execute"
         let verifying = kind == "verify"
         if kind == "preview" {
+            review = nil
             speaker.stopSpeaking(at: .immediate)
             voicePreview = voice
             request["voice"] = voice
@@ -268,7 +277,10 @@ final class Session: ObservableObject {
                     let date = Date().formatted(date: .abbreviated, time: .shortened)
                     self.history = [date + "  ·  " + self.actionNames] + Array(self.history.prefix(49))
                 }
-                self.announce(self.error ? "Please check the panel." : self.ready ? "Ready for review." : "Done.")
+                if let status = self.feedbackStyle.status(failed: self.error, executing: executing, review: self.review) {
+                    self.announce(status)
+                }
+                if !self.ready { self.review = nil }
                 if !self.ready { self.voicePreview = false }
                 self.resize()
                 if hide && (!executing || self.error || !self.message.isEmpty) {
@@ -576,7 +588,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
         UserDefaults.standard.set(session.spokenFeedback, forKey: "sezi.speak")
         sender.state = session.spokenFeedback ? .on : .off
         session.speaker.stopSpeaking(at: .immediate)
-        session.announce("Spoken feedback on.")
+        if session.feedbackStyle != .errors { session.announce("Spoken feedback on.") }
     }
     @objc func toggleWake() {
         if session.listener.mode != nil { session.listener.stop() }
