@@ -29,6 +29,13 @@ final class Session: ObservableObject {
     var disarmEscape: () -> Void = {}
     @Published var alias = ""
     @Published var preference = ""
+    @Published var keepHistory = UserDefaults.standard.bool(forKey: "sezi.keepHistory") {
+        didSet { UserDefaults.standard.set(keepHistory, forKey: "sezi.keepHistory") }
+    }
+    @Published var history = UserDefaults.standard.stringArray(forKey: "sezi.history") ?? [] {
+        didSet { UserDefaults.standard.set(history, forKey: "sezi.history") }
+    }
+    private var actionNames = ""
     @Published var category = "preferences"
     @Published var library: [String: [String:String]] = [:]
     var entries: [String:String] { library[category] ?? [:] }
@@ -138,7 +145,7 @@ final class Session: ObservableObject {
                 if let entries = object?["preferences"] as? [String: String],
                    let context = object?["context"] as? [String: Any] {
                     self.memoryLoaded = true
-                    self.library = ["preferences": entries, "routines": object?["routines"] as? [String:String] ?? [:]]
+                    self.library = ["preferences": entries, "notes": object?["notes"] as? [String:String] ?? [:], "routines": object?["routines"] as? [String:String] ?? [:]]
                     if command == "save" { self.alias = ""; self.preference = "" }
                     let app = context["app"] as? String
                     let level = (context["volume"] as? Int).map { "Volume \($0)%" }
@@ -209,6 +216,10 @@ final class Session: ObservableObject {
                 }
                 self.finish(result)
                 // Never read the clipboard, field values or arbitrary screen text aloud.
+                if executing && !self.error && self.keepHistory {
+                    let date = Date().formatted(date: .abbreviated, time: .shortened)
+                    self.history = [date + "  ·  " + self.actionNames] + Array(self.history.prefix(49))
+                }
                 self.announce(self.error ? "Please check the panel." : self.ready ? "Ready for review." : "Done.")
                 if !self.ready { self.voicePreview = false }
                 self.resize()
@@ -224,6 +235,8 @@ final class Session: ObservableObject {
         if let preview = obj?["preview"] as? [String: Any],
            let data = try? JSONSerialization.data(withJSONObject: preview, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]) {
             if let calls = preview["tool_calls"] as? [[String: Any]] {
+                actionNames = calls.compactMap { $0["name"] as? String }
+                    .map { $0.replacingOccurrences(of: "_", with: " ").capitalized }.joined(separator: " → ")
                 message = calls.enumerated().map { index, call in
                     let name = (call["name"] as? String ?? "").replacingOccurrences(of: "_", with: " ").capitalized
                     let args = call["arguments"] as? [String: Any] ?? [:]
@@ -234,6 +247,7 @@ final class Session: ObservableObject {
                 }.joined(separator: "\n\n")
             } else if let control = preview["target"] as? [String: Any],
                       let label = control["label"] as? String, let app = preview["application"] as? String {
+                actionNames = "UI control"
                 let window = preview["root_label"] as? String ?? ""
                 let operation = preview["operation"]
                 let action: String

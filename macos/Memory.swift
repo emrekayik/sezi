@@ -4,18 +4,38 @@ struct MemoryView: View {
     @ObservedObject var session: Session
     private var alias: String { session.alias.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
 
+    private var note: Bool { session.category == "notes" }
     private var routine: Bool { session.category == "routines" }
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Picker("Library", selection: $session.category) {
                 Text("Preferences").tag("preferences")
                 Text("Routines").tag("routines")
+                Text("Notes").tag("notes")
+                Text("History").tag("history")
             }.labelsHidden().pickerStyle(.segmented)
                 .onChange(of: session.category) { _, _ in
                     session.alias = ""
                     session.preference = ""
                     session.error = false
                 }
+            if session.category == "history" {
+                HStack {
+                    Toggle("Remember completed actions", isOn: $session.keepHistory)
+                    Spacer()
+                    Button("Clear history") { session.history = [] }.disabled(session.history.isEmpty)
+                }
+                Text("Last 50 timestamps and action types on this Mac. No arguments or results.")
+                    .font(.callout).foregroundStyle(.secondary)
+                ScrollView {
+                    LazyVStack(alignment: .leading) {
+                        ForEach(session.history.indices, id: \.self) { i in
+                            Text(session.history[i]).padding(.vertical, 6)
+                            Divider()
+                        }
+                    }
+                }
+            } else {
             HStack(spacing: 12) {
                 Image(systemName: "clock.arrow.circlepath").font(.title2).foregroundStyle(Color.iris)
                 VStack(alignment: .leading, spacing: 4) {
@@ -37,9 +57,9 @@ struct MemoryView: View {
                     .buttonStyle(.plain).help("Reload preferences").accessibilityLabel("Reload preferences")
             }
             HStack(spacing: 10) {
-                TextField(routine ? "Trigger phrase" : "Alias", text: $session.alias).frame(width: 134)
+                TextField(note ? "Note name" : routine ? "Trigger phrase" : "Alias", text: $session.alias).frame(width: 134)
                 Image(systemName: "arrow.right").foregroundStyle(.secondary)
-                TextField(routine ? "Open Safari then scroll down" : alias == "volume" ? "0–100" : "Application name", text: $session.preference)
+                TextField(note ? "Note text" : routine ? "Open Safari then scroll down" : alias == "volume" ? "0–100" : "Application name", text: $session.preference)
                 Button(session.entries[alias] == nil ? "Save" : "Update") {
                     session.memory("save", name: session.alias, value: session.preference)
                 }.buttonStyle(ActionStyle()).disabled(alias.isEmpty || session.preference.isEmpty)
@@ -52,20 +72,20 @@ struct MemoryView: View {
                     VStack(spacing: 7) {
                         Image(systemName: "tray").font(.title).foregroundStyle(Color.iris)
                         Text("No saved " + session.category).font(.headline)
-                        Text(routine ? "Use the exact phrase in Command to preview the steps." : "Try browser → Safari or volume → 40.").foregroundStyle(.secondary)
+                        Text(note ? "Type Recall followed by the note name in Command." : routine ? "Use the exact phrase in Command to preview the steps." : "Try browser → Safari or volume → 40.").foregroundStyle(.secondary)
                     }.frame(maxWidth: .infinity).padding(.top, 18)
                 }
                 LazyVStack(spacing: 0) {
                     ForEach(session.entries.keys.sorted(), id: \.self) { key in
                         HStack(spacing: 12) {
-                            Image(systemName: routine ? "list.number" : key == "volume" ? "speaker.wave.2" : "app")
+                            Image(systemName: note ? "note.text" : routine ? "list.number" : key == "volume" ? "speaker.wave.2" : "app")
                                 .foregroundStyle(Color.iris).frame(width: 18)
                             Text(key).fontWeight(.medium).frame(width: 118, alignment: .leading)
                             Text(session.entries[key] ?? "").foregroundStyle(.secondary).help(session.entries[key] ?? "")
                             Spacer()
-                            if routine {
+                            if routine || note {
                                 Button {
-                                    session.text = key
+                                    session.text = note ? "Recall " + key : key
                                     session.mode = "command"
                                 } label: { Image(systemName:"arrow.up.left").frame(width:24,height:26) }
                                     .help("Use in Command")
@@ -84,6 +104,7 @@ struct MemoryView: View {
                         Divider()
                     }
                 }
+            }
             }
         }.disabled(session.busy)
     }

@@ -87,7 +87,11 @@ impl Session {
                         value,
                     } => match category.as_str() {
                         "preferences" => store.save(&name, &value)?,
+                        "notes" => store.edit_record(&category, &name, Some(&value))?,
                         "routines" => {
+                            if name.trim().to_lowercase().starts_with("recall ") {
+                                return Err("Recall is reserved for notes.".into());
+                            }
                             agent::plan(&mut self.engine, &value, false)?;
                             store.edit_record(&category, &name, Some(&value))?;
                         }
@@ -95,14 +99,14 @@ impl Session {
                     },
                     Request::Forget { category, name } => match category.as_str() {
                         "preferences" => store.forget(&name)?,
-                        "routines" => store.edit_record(&category, &name, None)?,
+                        "routines" | "notes" => store.edit_record(&category, &name, None)?,
                         _ => return Err("Unknown memory category.".into()),
                     },
                     Request::Reset => self.engine.context = Default::default(),
                     _ => {}
                 }
                 Ok(
-                    json!({"preferences":store.list()?,"routines":store.records("routines")?,"context":self.engine.context.current()}),
+                    json!({"preferences":store.list()?,"routines":store.records("routines")?,"notes":store.records("notes")?,"context":self.engine.context.current()}),
                 )
             }
             Request::Verify { pid } => {
@@ -151,6 +155,13 @@ impl Session {
                 };
                 let store = crate::memory::Store::local()?;
                 let trigger = text.trim().trim_end_matches(['.', '!', '?']).to_lowercase();
+                if let Some(key) = trigger.strip_prefix("recall ") {
+                    let note = store
+                        .records("notes")?
+                        .remove(key.trim())
+                        .ok_or("No saved note with that name.")?;
+                    return Ok(json!({"result":note}));
+                }
                 // Expand exactly once. Re-plan and review every invocation, including speech.
                 let text = store.records("routines")?.remove(&trigger).unwrap_or(text);
                 let intent = match agent::plan(&mut self.engine, &text, mirage)? {

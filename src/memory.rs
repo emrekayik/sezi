@@ -1,4 +1,4 @@
-//! Only explicit preferences go to disk. Model input and output are never logged here.
+//! Local preferences, routines and notes are saved only on explicit user edits.
 use rusqlite::Connection;
 use sezi::Action;
 use std::{collections::BTreeMap, fs, path::PathBuf};
@@ -440,6 +440,13 @@ mod library_tests {
         );
         assert!(store.list().unwrap().is_empty());
         store.edit_record("routines", "Start work", None).unwrap();
+        store
+            .edit_record("notes", "Start work", Some("Click the Save button"))
+            .unwrap();
         assert!(store.records("routines").unwrap().is_empty());
+        assert_eq!(
+            store.records("notes").unwrap()["start work"],
+            "Click the Save button"
+        );
     }
 }
