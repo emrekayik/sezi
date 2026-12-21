@@ -2,7 +2,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 cargo build --locked --release
-app="$PWD/target/Sezi.app"
+app="${SEZI_APP_PATH:-$PWD/target/Sezi.app}"
 contents="$app/Contents"
 mkdir -p "$contents/MacOS" "$contents/Frameworks" "$contents/Resources"
 cp macos/Info.plist "$contents/"
