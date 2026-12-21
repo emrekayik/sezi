@@ -1,6 +1,13 @@
 import AppKit
 
 // A disposable target for the opt-in integration check. No other app receives actions.
+private final class TestButton: NSButton {
+    override func accessibilityPerformPress() -> Bool {
+        guard isEnabled, let action else { return false }
+        return NSApp.sendAction(action, to: target, from: self)
+    }
+}
+
 final class WorkflowTest: NSObject {
     let session: Session
     let window = NSWindow(contentRect: NSRect(x: 80, y: 80, width: 460, height: 280),
@@ -11,7 +18,7 @@ final class WorkflowTest: NSObject {
     init(_ session: Session) { self.session = session }
 
     func start() {
-        let next = NSButton(title: "Next", target: self, action: #selector(clicked(_:)))
+        let next = TestButton(title: "Next", target: self, action: #selector(clicked(_:)))
         next.frame = NSRect(x: 100, y: 100, width: 160, height: 36)
         window.contentView?.addSubview(next)
         window.title = "Sezi workflow test"
