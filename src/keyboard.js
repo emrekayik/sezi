@@ -6,6 +6,9 @@ function run(args) {
         return
     }
     const front = events.applicationProcesses.whose({frontmost: true})()[0]
+    if (Number(args[2]) > 0 && front.unixId() !== Number(args[2])) {
+        throw Error('The target application changed. Input cancelled.')
+    }
     if (/terminal|iterm|ghostty|warp|wezterm|alacritty|kitty/i.test(front.name())) {
         throw Error('Refusing to send input to a terminal.')
     }

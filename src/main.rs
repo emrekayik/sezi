@@ -1,7 +1,17 @@
 mod audio;
 #[cfg(target_os = "macos")]
 mod ax;
+#[cfg(target_os = "macos")]
+mod menu;
 mod needle;
+
+fn assets() -> std::path::PathBuf {
+    #[cfg(target_os = "macos")]
+    if let Some(contents) = menu::contents() {
+        return contents.join("Resources");
+    }
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(".cactus")
+}
 use needle::Intent;
 use sezi::Plan;
 use std::{
@@ -31,6 +41,10 @@ Voice requires FFmpeg and ./setup-needle.sh --voice. Recording defaults to 5 sec
 Use --apps to list installed applications."#;
 
 fn run() -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    if let Some(contents) = menu::contents() {
+        return menu::run(&contents);
+    }
     let mut args = env::args().skip(1).peekable();
     if matches!(
         args.peek().map(String::as_str),

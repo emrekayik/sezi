@@ -1,0 +1,134 @@
+//! In-process bridge. Only the worker owns the models and live AX handles.
+use super::{Intent, Pending, ax, needle::Engine, record, resolve};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use std::{
+    ffi::{CStr, CString, c_char},
+    path::{Path, PathBuf},
+    sync::{OnceLock, mpsc},
+};
+
+pub fn contents() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    exe.ends_with("Contents/MacOS/Sezi")
+        .then(|| exe.parent().unwrap().parent().unwrap().to_owned())
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "command", rename_all = "lowercase", deny_unknown_fields)]
+enum Request {
+    Preview {
+        pid: i32,
+        mode: String,
+        text: String,
+    },
+    Execute {
+        pid: i32,
+    },
+    Cancel,
+}
+
+struct Session {
+    engine: Engine,
+    pending: Option<(i32, Pending)>,
+}
+
+impl Session {
+    fn handle(&mut self, request: Request) -> Result<Value, String> {
+        let previous = self.pending.take();
+        match request {
+            Request::Cancel => Ok(json!({})),
+            Request::Execute { pid } => {
+                let (target, action) = previous.ok_or("No preview to execute.")?;
+                if pid != target {
+                    return Err("The target application changed.".into());
+                }
+                let result = match action {
+                    Pending::Plan(plan) => plan.execute_for(Some(target))?.join("\n"),
+                    Pending::Accessibility(control) => {
+                        control.execute(&mut self.engine)?;
+                        String::new()
+                    }
+                };
+                Ok(json!({"result":result}))
+            }
+            Request::Preview { pid, mode, text } => {
+                if pid <= 0 {
+                    return Err("Select a target application first.".into());
+                }
+                let intent = match mode.as_str() {
+                    "command" => self.engine.plan(&text)?,
+                    "ui" | "visual" => self.engine.infer(&text, true)?,
+                    "voice" => record(&mut self.engine, 5)?,
+                    _ => return Err("Unknown input mode.".into()),
+                };
+                let tree = if matches!(intent, Intent::Control(_)) {
+                    Some(ax::inspect(Some(&pid.to_string()), false)?)
+                } else {
+                    None
+                };
+                let mut plan = resolve(intent, tree.as_ref())?;
+                if mode == "visual"
+                    && let Pending::Accessibility(action) = &mut plan
+                {
+                    action.verify(&mut self.engine)?;
+                }
+                let preview = json!({"preview":plan});
+                self.pending = Some((pid, plan));
+                Ok(preview)
+            }
+        }
+    }
+}
+
+type Message = (Request, mpsc::Sender<Result<Value, String>>);
+static WORKER: OnceLock<mpsc::Sender<Message>> = OnceLock::new();
+type Reply = extern "C" fn(*const c_char);
+type Submit = extern "C" fn(*const c_char, Reply);
+
+extern "C" fn submit(input: *const c_char, reply: Reply) {
+    let send = || -> Result<Value, String> {
+        // SAFETY: Swift passes a UTF-8 C string valid through the synchronous call.
+        let request = serde_json::from_slice(unsafe { CStr::from_ptr(input) }.to_bytes())
+            .map_err(|e| e.to_string())?;
+        let (tx, rx) = mpsc::channel();
+        WORKER
+            .get()
+            .ok_or("No worker.")?
+            .send((request, tx))
+            .map_err(|_| "Worker stopped.")?;
+        rx.recv().map_err(|_| "Worker stopped.")?
+    };
+    let response = send().unwrap_or_else(|error| json!({"error":error}));
+    let output = CString::new(response.to_string()).expect("JSON escapes NUL");
+    reply(output.as_ptr());
+}
+
+pub fn run(contents: &Path) -> Result<(), String> {
+    let (tx, rx) = mpsc::channel::<Message>();
+    WORKER.set(tx).map_err(|_| "Worker already started.")?;
+    std::thread::spawn(move || {
+        let mut session = Engine::load().map(|engine| Session {
+            engine,
+            pending: None,
+        });
+        for (request, reply) in rx {
+            let response = match &mut session {
+                Ok(s) => s.handle(request),
+                Err(e) => Err(e.clone()),
+            };
+            let _ = reply.send(response);
+        }
+    });
+    // SAFETY: The bundled Swift entry point runs AppKit on the main thread
+    // until exit. The library stays loaded throughout the application lifetime.
+    unsafe {
+        let lib = libloading::Library::new(contents.join("Frameworks/SeziUI.dylib"))
+            .map_err(|e| e.to_string())?;
+        let start = lib
+            .get::<unsafe extern "C" fn(Submit)>(b"sezi_start")
+            .map_err(|e| e.to_string())?;
+        start(submit);
+    }
+    Ok(())
+}

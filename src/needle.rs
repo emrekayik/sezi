@@ -6,7 +6,6 @@ use sezi::{Action, Plan};
 use std::{
     ffi::{CStr, CString, c_char, c_int},
     fs,
-    path::Path,
     ptr::null,
 };
 
@@ -98,7 +97,7 @@ pub struct Engine {
 impl Engine {
     pub fn load() -> Result<Self, String> {
         let tools = CString::new(include_str!("tools.json")).expect("static JSON contains no NUL");
-        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join(".cactus");
+        let dir = crate::assets();
         let weights = fs::read(dir.join("needle3.cact"))
             .map_err(|e| format!("Cannot read Needle 3 weights. Run ./setup-needle.sh. {e}"))?;
 
@@ -106,7 +105,13 @@ impl Engine {
         // All input storage and the library outlive completion. No audio or index is supplied.
         // The CLI calls this once, on its main thread, before any action can run.
         unsafe {
-            let lib = Library::new(dir.join("engine"))
+            #[cfg(target_os = "macos")]
+            let engine = crate::menu::contents()
+                .map(|c| c.join("Frameworks/libcactus.dylib"))
+                .unwrap_or_else(|| dir.join("engine"));
+            #[cfg(not(target_os = "macos"))]
+            let engine = dir.join("engine");
+            let lib = Library::new(engine)
                 .map_err(|e| format!("Cannot load Cactus. Run ./setup-needle.sh. {e}"))?;
             type Load = unsafe extern "C" fn(*const u8, u64) -> c_int;
             type Init = unsafe extern "C" fn(*const c_char, *const c_char, *const c_char) -> c_int;
@@ -135,7 +140,7 @@ impl Engine {
         if self.whistle.is_some() {
             return Ok(());
         }
-        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(".cactus/whistle.cact");
+        let path = crate::assets().join("whistle.cact");
         let weights = fs::read(path)
             .map_err(|e| format!("Run ./setup-needle.sh --voice to install Whistle. {e}"))?;
         // SAFETY: Same Cactus model loader as Needle. Keep both weight buffers alive.

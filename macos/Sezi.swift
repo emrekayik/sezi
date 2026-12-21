@@ -1,0 +1,256 @@
+import AppKit
+import SwiftUI
+
+public typealias Reply = @convention(c) (UnsafePointer<CChar>) -> Void
+public typealias Submit = @convention(c) (UnsafePointer<CChar>, Reply) -> Void
+
+// Both the request and the response are copied before returning across the ABI.
+private let worker = DispatchQueue(label: "com.emrekayik.sezi.inference")
+private var response = ""
+private func receive(_ ptr: UnsafePointer<CChar>) { response = String(cString: ptr) }
+
+final class Session: ObservableObject {
+    let submit: Submit
+    @Published var text = ""
+    @Published var mode = "command"
+    @Published var message = ""
+    @Published var busy = false
+    @Published var ready = false
+    @Published var error = false
+    @Published var target: NSRunningApplication?
+    var panel: NSPanel!
+    var generation = 0
+
+    init(_ submit: @escaping Submit) { self.submit = submit }
+
+    func open() {
+        if busy { return }
+        let active = NSWorkspace.shared.frontmostApplication
+        if active?.processIdentifier != ProcessInfo.processInfo.processIdentifier {
+            target = active
+        }
+        clear()
+        text = ""
+        mode = "command"
+        present()
+    }
+
+    func resize() {
+        let height: CGFloat = ready || !message.isEmpty ? 440 : 208
+        var frame = panel.frame
+        frame.origin.y += (frame.height - height) / 2
+        frame.size.height = height
+        panel.setFrame(frame, display: true)
+    }
+
+    func present() {
+        resize()
+        NSApp.activate(ignoringOtherApps: true)
+        panel.makeKeyAndOrderFront(nil)
+    }
+
+    func clear() {
+        generation += 1
+        ready = false
+        message = ""
+        error = false
+        resize()
+        let send = submit
+        worker.async { send("{\"command\":\"cancel\"}", receive) }
+    }
+
+    func dismiss() {
+        clear()
+        panel.orderOut(nil)
+        if NSApp.isActive { target?.activate() }
+    }
+
+    func request(_ kind: String, voice: Bool = false) {
+        guard !busy, kind != "execute" || ready else { return }
+        guard let target, !target.isTerminated else {
+            ready = false
+            error = true
+            message = "Reopen Sezi from the app you want to control."
+            return
+        }
+        var request: [String: Any] = ["command": kind, "pid": target.processIdentifier]
+        let executing = kind == "execute"
+        if !executing {
+            request["mode"] = voice ? "voice" : mode
+            request["text"] = text
+        }
+        guard let data = try? JSONSerialization.data(withJSONObject: request) else { return }
+        let input = String(decoding: data, as: UTF8.self)
+        let hide = executing || (!voice && mode == "visual")
+        if hide {
+            panel.orderOut(nil)
+            target.activate()
+        }
+        busy = true
+        ready = false
+        error = false
+        message = executing ? "Running…" : voice ? "Listening for 5 seconds…" : "Preparing preview…"
+        resize()
+        let ticket = generation
+        let send = submit
+        worker.asyncAfter(deadline: .now() + (hide ? 0.3 : 0)) {
+            response = ""
+            input.withCString { send($0, receive) }
+            let result = response
+            DispatchQueue.main.async {
+                self.busy = false
+                guard ticket == self.generation else { return }
+                self.finish(result)
+                self.resize()
+                if hide && (!executing || self.error || !self.message.isEmpty) {
+                    self.present()
+                }
+            }
+        }
+    }
+
+    func finish(_ raw: String) {
+        let obj = (try? JSONSerialization.jsonObject(with: Data(raw.utf8))) as? [String: Any]
+        if let preview = obj?["preview"] as? [String: Any],
+           let data = try? JSONSerialization.data(withJSONObject: preview, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]) {
+            if let calls = preview["tool_calls"] as? [[String: Any]] {
+                message = calls.enumerated().map { index, call in
+                    let name = (call["name"] as? String ?? "").replacingOccurrences(of: "_", with: " ").capitalized
+                    let args = call["arguments"] as? [String: Any] ?? [:]
+                    let details = args.keys.sorted().map { key in
+                        "   " + key + " = " + String(describing: args[key]!)
+                    }
+                    return (["\(index + 1). " + name] + details).joined(separator: "\n")
+                }.joined(separator: "\n\n")
+            } else {
+                message = String(decoding: data, as: UTF8.self)
+            }
+            ready = true
+        } else if let result = obj?["result"] as? String {
+            message = result
+        } else {
+            error = true
+            message = obj?["error"] as? String ?? "Unexpected response from Sezi."
+        }
+    }
+}
+
+struct CommandView: View {
+    @ObservedObject var session: Session
+    @FocusState var editing: Bool
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Image(systemName: "waveform.circle.fill").foregroundStyle(.teal).font(.title)
+                Text("Sezi").font(.title2.bold())
+                Spacer()
+                Text(session.target?.localizedName ?? "No active app")
+                    .foregroundStyle(.secondary).lineLimit(1)
+                Button { session.dismiss() } label: { Image(systemName: "xmark.circle.fill") }
+                    .buttonStyle(.plain).help("Dismiss").keyboardShortcut(.cancelAction)
+            }
+            Picker("Mode", selection: $session.mode) {
+                Text("Command").tag("command")
+                Text("UI control").tag("ui")
+                Text("Verify with Mirage").tag("visual")
+            }.pickerStyle(.segmented).labelsHidden().disabled(session.busy || session.ready)
+            HStack {
+                TextField(session.mode == "command" ? "Open Safari" : "Click the Save button", text: $session.text)
+                    .font(.system(size: 17)).textFieldStyle(.plain).focused($editing)
+                    .onSubmit { if !session.ready && !session.text.isEmpty { session.request("preview") } }
+                    .disabled(session.busy || session.ready)
+                if session.mode == "command" {
+                    Button { session.request("preview", voice:true) } label: { Image(systemName:"mic.fill") }
+                        .help("Record a five-second English command").disabled(session.busy || session.ready)
+                }
+            }.padding(12).background(.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
+            if session.ready || !session.message.isEmpty {
+                if session.ready { Text("Review before running").font(.headline) }
+                ScrollView {
+                    Text(verbatim: session.message).font(.system(.body, design: .monospaced))
+                        .foregroundStyle(session.error ? Color.red : Color.primary)
+                        .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+                }.frame(maxHeight: 196)
+            }
+            Spacer(minLength: 0)
+            HStack {
+                if session.busy { ProgressView().controlSize(.small) }
+                Text("On-device").foregroundStyle(.secondary)
+                Spacer()
+                if session.ready {
+                    Button("Discard") { session.clear(); editing = true }
+                    Button("Run actions") { session.request("execute") }.buttonStyle(.borderedProminent)
+                } else {
+                    Button("Preview") { session.request("preview") }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(session.busy || session.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }
+        }.padding(20).frame(width: 510, height: session.ready || !session.message.isEmpty ? 440 : 208)
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in editing = !session.ready }
+    }
+}
+
+final class Delegate: NSObject, NSApplicationDelegate {
+    let session: Session
+    var item: NSStatusItem!
+    init(_ submit: @escaping Submit) { session = Session(submit) }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        let panel = NSPanel(contentRect: NSRect(x:0,y:0,width:510,height:440),
+                            styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer:false)
+        panel.titleVisibility = .hidden
+        panel.titlebarAppearsTransparent = true
+        panel.isMovableByWindowBackground = true
+        panel.isReleasedWhenClosed = false
+        panel.hidesOnDeactivate = false
+        panel.level = .floating
+        panel.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
+        session.panel = panel
+        panel.contentView = NSHostingView(rootView: CommandView(session: session))
+        panel.center()
+        item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        item.button?.image = NSImage(systemSymbolName:"waveform.circle", accessibilityDescription:"Sezi")
+        item.button?.toolTip = "Sezi"
+        let menu = NSMenu()
+        let open = menu.addItem(withTitle:"Open Sezi…", action:#selector(showPanel), keyEquivalent:"")
+        open.target = self
+        menu.addItem(.separator())
+        menu.addItem(withTitle:"Quit Sezi", action:#selector(NSApplication.terminate(_:)), keyEquivalent:"q")
+        item.menu = menu
+        if CommandLine.arguments.contains("--smoke-test") {
+            DispatchQueue.main.async {
+                self.showPanel()
+                self.session.text = "Open Safari and set the volume to 40 percent"
+                self.session.request("preview")
+                self.checkPreview(100)
+            }
+        }
+    }
+
+    private func checkPreview(_ attempts: Int) {
+        if session.busy && attempts > 0 {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { self.checkPreview(attempts - 1) }
+            return
+        }
+        guard item.button != nil, session.panel.isVisible, session.ready,
+              session.message.contains("Safari"), session.message.contains("40") else {
+            print("Preview test failed: " + session.message)
+            exit(1)
+        }
+        session.dismiss()
+        print("Menu, panel, local inference and discard passed.")
+        NSApp.terminate(nil)
+    }
+
+    @objc func showPanel() { session.open() }
+}
+
+@_cdecl("sezi_start")
+public func start(_ submit: @escaping Submit) {
+    let app = NSApplication.shared
+    let delegate = Delegate(submit)
+    app.setActivationPolicy(.accessory)
+    app.delegate = delegate
+    withExtendedLifetime(delegate) { app.run() }
+}

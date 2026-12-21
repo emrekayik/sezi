@@ -101,6 +101,10 @@ const PCM: [&str; 7] = ["-ac", "1", "-ar", "16000", "-f", "f32le", "pipe:1"];
 
 fn ffmpeg() -> Command {
     let mut cmd = Command::new("ffmpeg");
+    #[cfg(target_os = "macos")]
+    if crate::menu::contents().is_some() {
+        cmd.env("PATH", "/usr/bin:/bin:/opt/homebrew/bin:/usr/local/bin");
+    }
     cmd.args(["-nostdin", "-hide_banner", "-loglevel", "error", "-xerror"]);
     cmd
 }

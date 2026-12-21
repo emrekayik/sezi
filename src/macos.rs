@@ -50,13 +50,20 @@ fn screenshot() -> Result<String, String> {
     Ok(path.display().to_string())
 }
 
-fn keyboard(kind: &str, value: &str) -> Result<String, String> {
+fn keyboard(kind: &str, value: &str, target: Option<i32>) -> Result<String, String> {
     eprintln!("Switch to the intended field now. Sending keyboard input in 3 seconds.");
     std::thread::sleep(Duration::from_secs(3));
-    javascript(include_str!("keyboard.js"), &[kind, value])
+    javascript(
+        include_str!("keyboard.js"),
+        &[kind, value, &target.unwrap_or_default().to_string()],
+    )
 }
 
-pub fn execute_one(action: &Action, apps: &Apps) -> Result<(), String> {
+pub fn execute_one(
+    action: &Action,
+    apps: &Apps,
+    target: Option<i32>,
+) -> Result<Option<String>, String> {
     use Action::*;
     let path = |name: &str| {
         apps.resolve(name)?
@@ -113,18 +120,15 @@ pub fn execute_one(action: &Action, apps: &Apps) -> Result<(), String> {
         }
         TakeScreenshot {} => screenshot(),
         GetClipboard {} => run("/usr/bin/pbpaste", &[]),
-        TypeText { text } => keyboard("text", text),
+        TypeText { text } => keyboard("text", text, target),
         PressKey {
             key: Key::Spotlight,
         } => javascript(include_str!("keyboard.js"), &["key", "command space"]),
-        PressKey { key } => keyboard("key", serde_json::to_value(key).unwrap().as_str().unwrap()),
+        PressKey { key } => keyboard(
+            "key",
+            serde_json::to_value(key).unwrap().as_str().unwrap(),
+            target,
+        ),
     }?;
-    // Escape control characters before displaying untrusted window or clipboard text.
-    if !result.is_empty() || matches!(action, GetClipboard {}) {
-        eprintln!(
-            "Result: {}",
-            serde_json::to_string(&result).map_err(|e| e.to_string())?
-        );
-    }
-    Ok(())
+    Ok((!result.is_empty() || matches!(action, GetClipboard {})).then_some(result))
 }

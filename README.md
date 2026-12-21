@@ -7,6 +7,33 @@ plus Finder. Use the bundle filename without `.app`. Names are case insensitive.
 Chrome maps to Google Chrome. Previews can name missing apps. Execution checks
 all targets first and rejects missing or ambiguous installations.
 
+## Menu bar app
+
+On macOS with Xcode, Rust and uv installed, build and open a local app bundle.
+
+```sh
+./setup-needle.sh --voice --vision
+./macos/build.sh
+open target/Sezi.app
+```
+
+Click the waveform icon in the menu bar and choose **Open Sezi**. The panel
+shows the previously active app. Enter an English request and click **Preview**.
+Review the target and every action. **Run actions** executes the preview once.
+**Discard** clears it. Escape dismisses the panel.
+
+- **Command** handles desktop commands and five-second voice requests. The
+  microphone uses FFmpeg from Homebrew and requires microphone permission.
+- **UI control** resolves a control in the original application's focused window.
+- **Verify with Mirage** also checks its visible label. Sezi hides the panel
+  for verification. Grant Accessibility and Screen Recording to Sezi as needed.
+
+Use **Quit Sezi** from the status menu to exit. The app is ad hoc signed for
+local use. Its resources include the cached engine and installed models.
+Rebuild after model or source changes. macOS may ask for permissions again.
+Run `target/Sezi.app/Contents/MacOS/Sezi --smoke-test` with Sezi closed to
+test the menu and preview without executing the sample actions.
+
 ## Try Needle 3
 
 Install Rust with Cargo and [uv](https://docs.astral.sh/uv/). Run these commands

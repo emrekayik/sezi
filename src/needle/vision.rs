@@ -99,9 +99,8 @@ impl Engine {
         if self.mirage.is_some() {
             return Ok(());
         }
-        let weights =
-            fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join(".cactus/mirage.cact"))
-                .map_err(|e| format!("Run ./setup-needle.sh --vision to install Mirage. {e}"))?;
+        let weights = fs::read(crate::assets().join("mirage.cact"))
+            .map_err(|e| format!("Run ./setup-needle.sh --vision to install Mirage. {e}"))?;
         // SAFETY: Cactus 4.2.2 model loader. The engine retains the weights.
         unsafe {
             type Load = unsafe extern "C" fn(*const u8, u64) -> c_int;

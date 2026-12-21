@@ -134,6 +134,12 @@ impl Plan {
 
     #[cfg(target_os = "macos")]
     pub fn execute(&self) -> Result<(), String> {
+        self.execute_for(None).map(|_| ())
+    }
+
+    #[cfg(target_os = "macos")]
+    pub fn execute_for(&self, target: Option<i32>) -> Result<Vec<String>, String> {
+        let mut results = Vec::new();
         let apps = Apps::discover();
         for action in &self.tool_calls {
             if let Action::OpenApplication { name } | Action::QuitApplication { name } = action {
@@ -141,10 +147,16 @@ impl Plan {
             }
         }
         for (index, action) in self.tool_calls.iter().enumerate() {
-            macos::execute_one(action, &apps)
+            let result = macos::execute_one(action, &apps, target)
                 .map_err(|error| format!("Action {} failed: {error}", index + 1))?;
+            if let Some(value) = result {
+                if target.is_none() {
+                    eprintln!("Result: {value:?}");
+                }
+                results.push(value);
+            }
         }
-        Ok(())
+        Ok(results)
     }
 
     #[cfg(not(target_os = "macos"))]
