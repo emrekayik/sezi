@@ -4,6 +4,18 @@ use crate::ax::pointer::{check_stop, pause};
 use sezi::{Action, Apps};
 use std::time::{Duration, Instant};
 
+use std::sync::atomic::{AtomicU32, Ordering};
+static PROGRESS: AtomicU32 = AtomicU32::new(0);
+pub extern "C" fn progress() -> u32 {
+    PROGRESS.load(Ordering::Relaxed)
+}
+struct Reset;
+impl Drop for Reset {
+    fn drop(&mut self) {
+        PROGRESS.store(0, Ordering::Relaxed)
+    }
+}
+
 pub enum Planned {
     Single(Intent),
     Sequence(Workflow),
@@ -108,7 +120,9 @@ impl Workflow {
         let mut output = Vec::new();
         let end = Instant::now() + Duration::from_secs(60);
         let total = self.steps.len();
+        let _reset = Reset;
         for (i, intent) in self.steps.into_iter().enumerate() {
+            PROGRESS.store((((i + 1) << 8) | total) as u32, Ordering::Relaxed);
             let step = || -> Result<(), String> {
                 check_stop()?;
                 if Instant::now() >= end {

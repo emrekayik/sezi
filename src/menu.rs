@@ -189,9 +189,11 @@ pub fn run(contents: &Path) -> Result<(), String> {
         let lib = libloading::Library::new(contents.join("Frameworks/SeziUI.dylib"))
             .map_err(|e| e.to_string())?;
         let start = lib
-            .get::<unsafe extern "C" fn(Submit, extern "C" fn())>(b"sezi_start_v2")
+            .get::<unsafe extern "C" fn(Submit, extern "C" fn(), extern "C" fn() -> u32)>(
+                b"sezi_start_v3",
+            )
             .map_err(|e| e.to_string())?;
-        start(submit, ax::pointer::stop);
+        start(submit, ax::pointer::stop, agent::progress);
     }
     Ok(())
 }

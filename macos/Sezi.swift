@@ -12,6 +12,7 @@ private func receive(_ ptr: UnsafePointer<CChar>) { response = String(cString: p
 
 final class Session: ObservableObject {
     let submit: Submit
+    let activity = Activity()
     private var pointer = false
     var armEscape: () -> Bool = { false }
     var disarmEscape: () -> Void = {}
@@ -149,6 +150,7 @@ final class Session: ObservableObject {
             ready = false
             return
         }
+        if executing && !mirage { activity.show("Running", cancellable: stoppingEnabled) }
         let hide = executing || verifying
         if hide {
             panel.orderOut(nil)
@@ -166,6 +168,7 @@ final class Session: ObservableObject {
             input.withCString { send($0, receive) }
             let result = response
             DispatchQueue.main.async {
+                self.activity.hide()
                 if stoppingEnabled { self.disarmEscape() }
                 self.busy = false
                 guard ticket == self.generation else { return }
@@ -421,10 +424,11 @@ final class Delegate: NSObject, NSApplicationDelegate {
     @objc func showPanel() { session.open() }
 }
 
-@_cdecl("sezi_start_v2")
-public func start(_ submit: @escaping Submit, _ stop: @escaping Stop) {
+@_cdecl("sezi_start_v3")
+public func start(_ submit: @escaping Submit, _ stop: @escaping Stop, _ progress: @escaping ProgressRead) {
     let app = NSApplication.shared
     let delegate = Delegate(submit, stop)
+    delegate.session.activity.progress = progress
     app.setActivationPolicy(.accessory)
     app.delegate = delegate
     withExtendedLifetime(delegate) { app.run() }
