@@ -14,6 +14,7 @@ const HELP: &str = r#"Sezi • Local desktop assistant
 
   sezi "Please launch Chrome and turn the volume down to 40%"
   sezi --ui "Focus the Search field"
+  sezi --visual "Click the Save button" [PID]
   sezi --screen | --region
   sezi --image picture.png
   sezi --voice [seconds]
@@ -54,6 +55,19 @@ fn run() -> Result<(), String> {
             return Err("Expected at most one PID.".into());
         }
         return show(&ax::inspect(target.as_deref(), input == "--menus")?);
+    }
+    #[cfg(target_os = "macos")]
+    if input == "--visual" && !execute {
+        let prompt = args.next().ok_or("Expected a UI request.")?;
+        let pid = args.next();
+        if args.next().is_some() {
+            return Err("Usage: sezi --visual REQUEST [PID]".into());
+        }
+        let mut engine = needle::Engine::load()?;
+        let tree = ax::inspect(pid.as_deref(), false)?;
+        show(&visual(&mut engine, &prompt, Some(&tree))?)?;
+        eprintln!("Visual preview only. No actions executed.");
+        return Ok(());
     }
     if input == "--apps" && !execute && args.peek().is_none() {
         for path in sezi::Apps::discover().paths() {
@@ -200,18 +214,32 @@ fn show_intent(intent: Intent) -> Result<(), String> {
     Ok(())
 }
 
+#[cfg(target_os = "macos")]
+fn visual(
+    engine: &mut needle::Engine,
+    prompt: &str,
+    tree: Option<&Tree>,
+) -> Result<Pending, String> {
+    let mut plan = resolve(engine.infer(prompt, true)?, tree)?;
+    let Pending::Accessibility(action) = &mut plan else {
+        return Err("Expected a control.".into());
+    };
+    action.verify(engine)?;
+    Ok(plan)
+}
+
 impl Pending {
-    fn execute(self) -> Result<(), String> {
+    fn execute(self, _engine: &mut needle::Engine) -> Result<(), String> {
         match self {
             Self::Plan(plan) => plan.execute(),
             #[cfg(target_os = "macos")]
-            Self::Accessibility(action) => action.execute(),
+            Self::Accessibility(action) => action.execute(_engine),
         }
     }
 }
 
 fn interactive() -> Result<(), String> {
-    const GUIDE: &str = "Enter an English request or /voice [seconds] to record. /screen analyzes the main display. /region lets you select an area. /image FILE analyzes a file. /ui REQUEST targets a named control. /ax [PID] or /menus [PID] lists controls. /press ID, /focus ID or /set ID text previews an action. /run reviews and executes the last preview. /cancel discards it. /apps lists installed apps. /quit exits.";
+    const GUIDE: &str = "Enter an English request or /voice [seconds] to record. /screen analyzes the main display. /region lets you select an area. /image FILE analyzes a file. /visual REQUEST verifies the target with Mirage. /ui REQUEST targets a named control. /ax [PID] or /menus [PID] lists controls. /press ID, /focus ID or /set ID text previews an action. /run reviews and executes the last preview. /cancel discards it. /apps lists installed apps. /quit exits.";
     let mut engine = needle::Engine::load()?;
     let mut pending: Option<Pending> = None;
     let mut snapshot: Option<Tree> = None;
@@ -263,6 +291,22 @@ fn interactive() -> Result<(), String> {
                     Err(e) => eprintln!("Sezi: {e}"),
                 }
             }
+            #[cfg(target_os = "macos")]
+            _ if line.starts_with("/visual ") => {
+                pending = None;
+                if !io::stdin().is_terminal() {
+                    eprintln!("Interactive visual verification requires a terminal.");
+                    continue;
+                }
+                match visual(&mut engine, &line[8..], snapshot.as_ref()) {
+                    Ok(plan) => {
+                        show(&plan)?;
+                        pending = Some(plan);
+                        eprintln!("Mirage confirmed the label. Use /run to review.");
+                    }
+                    Err(e) => eprintln!("Sezi: {e}"),
+                }
+            }
             "/screen" | "/region" => {
                 pending = None;
                 if !io::stdin().is_terminal() {
@@ -308,7 +352,7 @@ fn interactive() -> Result<(), String> {
                 {
                     snapshot = None;
                 }
-                match plan.execute() {
+                match plan.execute(&mut engine) {
                     Ok(()) => eprintln!("Actions completed."),
                     Err(e) => eprintln!("Sezi: {e}"),
                 }

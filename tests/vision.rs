@@ -65,13 +65,14 @@ fn interactive_vision_discards_pending_actions_and_keeps_needle_working() {
         .unwrap();
     writeln!(
         child.stdin.take().unwrap(),
-        "Open Figma\n/image {FIXTURE}\n/run\n/screen\n/region\nOpen Figma\n/quit"
+        "Open Figma\n/image {FIXTURE}\n/run\n/screen\n/region\n/visual Click Save\n/run\nOpen Figma\n/quit"
     )
     .unwrap();
     let out = child.wait_with_output().unwrap();
     let status = String::from_utf8(out.stderr).unwrap();
     assert!(out.status.success(), "{status}");
-    assert!(status.contains("No pending preview."));
+    assert_eq!(status.matches("No pending preview.").count(), 2);
+    assert!(status.contains("Interactive visual verification requires a terminal."));
     assert_eq!(
         status
             .matches("Interactive screen capture requires a terminal.")
@@ -85,4 +86,19 @@ fn interactive_vision_discards_pending_actions_and_keeps_needle_working() {
     assert_eq!(results.len(), 3, "{status}");
     assert_eq!(results[0], results[2]);
     assert_eq!(results[1]["mirage"]["text"][0]["string"], "Open Safari");
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn no_visual_capture_from_piped_sessions_or_execute_flag() {
+    for args in [
+        vec!["--execute", "--visual", "Click Save"],
+        vec!["--visual", "Click Save", "0"],
+    ] {
+        let result = Command::new(env!("CARGO_BIN_EXE_sezi"))
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(!result.status.success() && result.stdout.is_empty());
+    }
 }

@@ -29,7 +29,14 @@ fn read_image(path: &Path) -> Result<RgbImage, String> {
 }
 
 #[cfg(target_os = "macos")]
-fn capture(region: bool) -> Result<RgbImage, String> {
+enum Capture {
+    Main,
+    Interactive,
+    Control([i32; 4]),
+}
+
+#[cfg(target_os = "macos")]
+fn capture(mode: Capture) -> Result<RgbImage, String> {
     use std::{os::unix::fs::PermissionsExt, process::Command};
     let dir = tempfile::Builder::new()
         .prefix("sezi-")
@@ -39,10 +46,16 @@ fn capture(region: bool) -> Result<RgbImage, String> {
     let path = dir.path().join("screen.png");
     let mut cmd = Command::new("/usr/sbin/screencapture");
     cmd.args(["-x", "-t", "png"]);
-    if region {
-        cmd.args(["-i", "-s"]);
-    } else {
-        cmd.arg("-m");
+    match mode {
+        Capture::Interactive => {
+            cmd.args(["-i", "-s"]);
+        }
+        Capture::Main => {
+            cmd.arg("-m");
+        }
+        Capture::Control([x, y, w, h]) => {
+            cmd.arg(format!("-R{x},{y},{w},{h}"));
+        }
     }
     let status = cmd
         .arg(&path)
@@ -62,7 +75,18 @@ impl Engine {
     #[cfg(target_os = "macos")]
     pub fn screen(&mut self, region: bool) -> Result<Value, String> {
         self.load_mirage()?;
-        let rgb = capture(region)?;
+        let rgb = capture(if region {
+            Capture::Interactive
+        } else {
+            Capture::Main
+        })?;
+        self.describe(&rgb)
+    }
+
+    #[cfg(target_os = "macos")]
+    pub fn control_image(&mut self, rect: [i32; 4]) -> Result<Value, String> {
+        self.load_mirage()?;
+        let rgb = capture(Capture::Control(rect))?;
         self.describe(&rgb)
     }
 

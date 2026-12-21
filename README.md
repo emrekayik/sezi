@@ -216,3 +216,27 @@ If labels are missing or ambiguous, inspect again and choose a numeric ID.
 Use `/run` and confirm with `yes` after checking the application and target.
 For a one-shot preview, use `sezi --ui "Click the Save button"`.
 Interface commands cannot be saved as executable JSON.
+
+### Verify a named control with Mirage
+
+Use `./setup-needle.sh --vision` and grant both Accessibility and Screen
+Recording to the host. Keep the target visible. In `sezi -i`, inspect with
+`/ax PID` first, replacing PID with the app's process ID. Then enter
+
+```text
+/visual Click the Save button
+```
+
+Needle extracts one request. Sezi resolves the label against the selected
+Accessibility snapshot and captures only the rectangle reported for that
+control. Mirage must read the same label in the crop. The preview includes
+`mirage_verified_bounds` in macOS screen points. Use `/run` and confirm to
+repeat the visual check and act on the retained Accessibility element.
+Moving the control or covering its label can prevent execution.
+OCR never supplies an action or a click coordinate.
+
+For a preview outside interactive mode, run
+`sezi --visual "Click the Save button" PID`. Omit PID for the frontmost app.
+Ordinary clicks and `/ui` do not capture the screen. Use them for controls
+whose labels are not visible inside their bounds, such as an empty text field
+with a separate label.

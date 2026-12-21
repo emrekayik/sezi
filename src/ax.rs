@@ -339,6 +339,8 @@ pub struct Interaction {
     scope: &'static str,
     id: usize,
     root_label: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    mirage_verified_bounds: Option<[i32; 4]>,
     target: Info,
     operation: Operation,
     #[serde(skip)]
@@ -363,6 +365,7 @@ impl Snapshot {
             pid: self.pid,
             scope: self.scope,
             id,
+            mirage_verified_bounds: None,
             root_label: self.elements[0].info.label.clone(),
             target: node.info.clone(),
             operation,
@@ -374,8 +377,70 @@ impl Snapshot {
     }
 }
 
+// On 64-bit macOS both CGPoint and CGSize are two consecutive CGFloats.
+fn pair(value: &CFType, kind: AXValueType) -> Option<[f64; 2]> {
+    let mut out = [0f64; 2];
+    // SAFETY: Check the CF type and embedded tag before copying the matching
+    // two-double structure. No other AXValue layout is accepted.
+    unsafe {
+        if !matches!(kind, 1 | 2) || value.type_of() != AXValueGetTypeID() {
+            return None;
+        }
+        let raw = value.as_CFTypeRef() as AXValueRef;
+        if AXValueGetType(raw) != kind || !AXValueGetValue(raw, kind, out.as_mut_ptr().cast()) {
+            return None;
+        }
+    }
+    Some(out)
+}
+
+fn bounds(origin: [f64; 2], size: [f64; 2]) -> Option<[i32; 4]> {
+    let [x, y] = origin;
+    let [w, h] = size;
+    if ![x, y, w, h].iter().all(|n| n.is_finite())
+        || x.abs() > 100000.
+        || y.abs() > 100000.
+        || !(4.0..=2048.).contains(&w)
+        || !(4.0..=1024.).contains(&h)
+    {
+        return None;
+    }
+    Some([
+        x.floor() as i32,
+        y.floor() as i32,
+        (x + w).ceil() as i32 - x.floor() as i32,
+        (y + h).ceil() as i32 - y.floor() as i32,
+    ])
+}
+
+fn confirms_label(result: &serde_json::Value, label: &str) -> bool {
+    let expected = normalized(label);
+    !expected.is_empty()
+        && result["mirage"]["text"].as_array().is_some_and(|items| {
+            items.iter().any(|entry| {
+                entry["string"]
+                    .as_str()
+                    .is_some_and(|s| normalized(s) == expected)
+            })
+        })
+}
+
+impl Element {
+    fn bounds(&self) -> Option<[i32; 4]> {
+        bounds(
+            pair(&self.attribute("AXPosition")?, kAXValueTypeCGPoint)?,
+            pair(&self.attribute("AXSize")?, kAXValueTypeCGSize)?,
+        )
+    }
+}
+
 impl Interaction {
     fn check(&self) -> Result<(), String> {
+        if self.mirage_verified_bounds.is_some()
+            && self.handle.bounds() != self.mirage_verified_bounds
+        {
+            return Err("Control moved. Inspect again.".into());
+        }
         let app = application(Some(self.pid))?;
         let key = if self.scope == "menu" {
             "AXMenuBar"
@@ -402,7 +467,28 @@ impl Interaction {
         }
         Ok(())
     }
-    pub fn execute(&self) -> Result<(), String> {
+    pub fn verify(&mut self, engine: &mut crate::needle::Engine) -> Result<(), String> {
+        self.check()?;
+        let rect = self
+            .handle
+            .bounds()
+            .ok_or("Control bounds unavailable or too large for visual verification.")?;
+        if self.mirage_verified_bounds.is_some_and(|old| old != rect) {
+            return Err("Control moved. Inspect again.".into());
+        }
+        let observation = engine.control_image(rect)?;
+        if !confirms_label(&observation, &self.target.label) {
+            return Err(
+                "Mirage could not confirm the label. Make the control visible and retry.".into(),
+            );
+        }
+        self.mirage_verified_bounds = Some(rect);
+        self.check()
+    }
+    pub fn execute(mut self, engine: &mut crate::needle::Engine) -> Result<(), String> {
+        if self.mirage_verified_bounds.is_some() {
+            self.verify(engine)?;
+        }
         self.check()?;
         self.handle.apply(&self.operation)
     }
@@ -566,8 +652,8 @@ mod tests {
         );
     }
     #[test]
-    #[ignore = "requires ./setup-needle.sh"]
-    fn real_needle_targets_named_controls() {
+    #[ignore = "requires ./setup-needle.sh --vision"]
+    fn real_needle_and_mirage_target_named_controls() {
         use crate::needle::{Engine, Intent};
         let mut engine = Engine::load().unwrap();
         for (query, role, label) in [
@@ -594,7 +680,43 @@ mod tests {
                 assert!(matches!(control,Control::SetFieldValue{value,..} if value=="Alice"));
             }
         }
+        let Intent::Control(click) = engine.infer("Click the Open Safari button", true).unwrap()
+        else {
+            panic!("Expected button request")
+        };
+        let button = Info {
+            role: "AXButton".into(),
+            label: "Open Safari".into(),
+            enabled: Some(true),
+            focused: None,
+        };
+        assert_eq!(locate([(1, &button)].into_iter(), &click), Ok(1));
+        let observation = engine
+            .image(std::path::Path::new("tests/fixtures/open-safari.png"))
+            .unwrap();
+        assert!(confirms_label(&observation, &button.label));
+        assert!(!confirms_label(&observation, "Safari"));
         assert!(engine.infer("Do not click Save", true).is_err());
         assert!(matches!(engine.plan("Open Figma"), Ok(Intent::Desktop(_))));
+    }
+
+    #[test]
+    fn native_ax_geometry_and_ocr_checks() {
+        let origin = [-103.5f64, 30.0];
+        // SAFETY: AXValueCreate copies this two-double CGPoint before returning.
+        let point = unsafe {
+            let raw = AXValueCreate(kAXValueTypeCGPoint, origin.as_ptr().cast());
+            assert!(!raw.is_null());
+            CFType::wrap_under_create_rule(raw.cast())
+        };
+        assert_eq!(pair(&point, kAXValueTypeCGPoint), Some(origin));
+        assert_eq!(pair(&point, kAXValueTypeCGSize), None);
+        assert_eq!(bounds(origin, [101.0, 30.0]), Some([-104, 30, 102, 30]));
+        assert_eq!(bounds(origin, [0.0, 200.0]), None);
+        assert_eq!(bounds([f64::NAN, 1.0], [100.0, 20.0]), None);
+        let observation = serde_json::json!({"mirage":{"text":[{"string":"Save As"}]}});
+        assert!(!confirms_label(&observation, "Save"));
+        assert!(confirms_label(&observation, "save as"));
+        assert!(!confirms_label(&serde_json::Value::Null, "Save"));
     }
 }
