@@ -40,6 +40,11 @@ fn reject_malformed_pointer_plans() {
 fn real_pointer_prompts_round_trip_without_execution() {
     for (prompt, name, arg) in [
         (
+            "Scroll down until you find the Save button",
+            "find_control",
+            serde_json::json!({"label":"Save"}),
+        ),
+        (
             "Go back",
             "browser_navigation",
             serde_json::json!({"action":"back"}),

@@ -268,12 +268,16 @@ final class Session: ObservableObject {
             }
             pointer = obj?["pointer"] as? Bool == true
             if obj?["workflow"] as? Bool == true {
+                if let calls = preview["tool_calls"] as? [[String: Any]],
+                   calls.contains(where: { ["find_control","find_youtube_video"].contains($0["name"] as? String ?? "") }) {
+                    message += "\nEach search may scroll down up to 8 times."
+                }
                 if obj?["mirage"] as? Bool == true { message += "\nVerify named controls with Mirage during execution." }
                 message += "\nPress Escape to stop between steps."
             } else if pointer {
                 let calls = preview["tool_calls"] as? [[String: Any]]
                 switch calls?.first?["name"] as? String {
-                case "find_youtube_video": message += "\nUp to 8 scrolls. Stops without clicking."
+                case "find_control", "find_youtube_video": message += "\nUp to 8 scrolls. Stops without clicking."
                 case "search_youtube_and_play_random":
                     message = "1. Open YouTube in your default browser.\n2. Search YouTube for “" +
                         ((calls?.first?["arguments"] as? [String: String])?["query"] ?? "") +

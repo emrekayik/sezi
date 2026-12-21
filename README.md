@@ -60,6 +60,12 @@ It retries observation up to ten times, never a failed click. With Mirage
 enabled, each named control is verified at execution time. The progress
 overlay stays hidden during Mirage use to keep it out of screen captures.
 
+**Scroll down until you find the Save button then click the Save button**
+checks the current window before each scroll. It scrolls at most eight times,
+stops when a matching accessible button or link is under its center point,
+and resolves the click separately. A missing, ambiguous or incomplete target
+can prevent the click. Search alone never presses the control.
+
 Escape stops the next step or interrupts a cooperative action. Sezi checks
 a 60-second budget between steps and observations. An in-flight system
 operation may finish later. Stopping does not undo earlier steps. Raw typing

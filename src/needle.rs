@@ -107,6 +107,7 @@ enum Tools {
     Youtube,
     Window,
     Browser,
+    Discovery,
 }
 
 pub struct Engine {
@@ -121,6 +122,7 @@ pub struct Engine {
     youtube_tools: CString,
     window_tools: CString,
     browser_tools: CString,
+    discovery_tools: CString,
     active_tools: Tools,
 }
 
@@ -170,6 +172,7 @@ impl Engine {
                 mirage: None,
                 tools,
                 ui_tools: CString::new(ui_tools).expect("static UI tools"),
+                discovery_tools: CString::new(include_str!("discovery-tools.json")).unwrap(),
                 browser_tools: CString::new(include_str!("browser-tools.json")).unwrap(),
                 window_tools: CString::new(include_str!("window-tools.json")).unwrap(),
                 youtube_tools: CString::new(include_str!("youtube-tools.json"))
@@ -306,6 +309,10 @@ impl Engine {
         } else if words.contains("youtube") && words.contains("search") && words.contains("random")
         {
             Tools::Youtube
+        } else if words.starts_with("scroll down until ")
+            && (words.contains("button") || words.contains("link"))
+        {
+            Tools::Discovery
         } else if words.starts_with("scroll ")
             || words.starts_with("find a video")
             || (["play ", "pick ", "select ", "choose "]
@@ -348,6 +355,7 @@ impl Engine {
                 let schema = match tools {
                     Tools::Desktop => &self.tools,
                     Tools::Ui => &self.ui_tools,
+                    Tools::Discovery => &self.discovery_tools,
                     Tools::Browser => &self.browser_tools,
                     Tools::Window => &self.window_tools,
                     Tools::Youtube => &self.youtube_tools,
@@ -379,13 +387,17 @@ impl Engine {
         #[cfg(target_os = "macos")]
         if matches!(
             self.active_tools,
-            Tools::Mouse | Tools::Youtube | Tools::Window | Tools::Browser
+            Tools::Mouse | Tools::Youtube | Tools::Window | Tools::Browser | Tools::Discovery
         ) {
             use crate::ax::pointer::{Direction, Task};
             let Intent::Pointer(plan) = &intent else {
                 return Err("No matching pointer action.".into());
             };
             let grounded = match &plan.tool_calls[0] {
+                Task::FindControl { label } => {
+                    self.active_tools == Tools::Discovery
+                        && words.contains(&label.to_ascii_lowercase())
+                }
                 Task::BrowserNavigation { action } => {
                     self.active_tools == Tools::Browser && words.contains(action)
                 }

@@ -34,6 +34,9 @@ pub enum Gesture {
     deny_unknown_fields
 )]
 pub enum Task {
+    FindControl {
+        label: String,
+    },
     BrowserNavigation {
         action: String,
     },
@@ -110,13 +113,14 @@ impl PointerPlan {
             {
                 Err("Unknown window layout.".into())
             }
-            Task::FindYoutubeVideo { topic }
+            Task::FindControl { label: topic }
+            | Task::FindYoutubeVideo { topic }
             | Task::SearchYoutubeAndPlayRandom { query: topic }
                 if topic.trim().is_empty()
                     || topic.len() > 160
                     || topic.chars().any(char::is_control) =>
             {
-                Err("Expected a short video topic.".into())
+                Err("Expected a short, nonempty label or topic.".into())
             }
             Task::Mouse { x, y, .. } if !valid(*x, *y) => Err("Invalid screen coordinates.".into()),
             Task::Drag { x, y, to_x, to_y } if !valid(*x, *y) || !valid(*to_x, *to_y) => {
@@ -137,6 +141,7 @@ impl PointerPlan {
         };
         let [task] = self.tool_calls;
         match task {
+            Task::FindControl { label } => return current()?.find_control(&label).map(|s| vec![s]),
             Task::BrowserNavigation { action } => {
                 check_stop()?;
                 crate::menu::navigate(
@@ -311,6 +316,59 @@ impl Target {
         }
         Ok(hit)
     }
+    fn find_control(&self, label: &str) -> Result<String, String> {
+        let end = Instant::now() + Duration::from_secs(30);
+        let control = Control::ClickElement {
+            label: label.into(),
+        };
+        for attempt in 0..=8 {
+            self.guard()?;
+            let tree = inspect(Some(&self.pid.to_string()), false)?;
+            self.guard()?;
+            if tree.truncated {
+                return Err("Incomplete window snapshot. Stopping search.".into());
+            }
+            let candidates = tree
+                .elements
+                .iter()
+                .filter(|n| matches!(n.info.role.as_str(), "AXButton" | "AXLink"));
+            for node in candidates {
+                if locate([(node.id, &node.info)].into_iter(), &control).is_err() {
+                    continue;
+                }
+                let Some([x, y, w, h]) = frame(&node.handle) else {
+                    continue;
+                };
+                let point = Point {
+                    x: x + w / 2.,
+                    y: y + h / 2.,
+                };
+                let Ok(mut hit) = self.hit(point) else {
+                    continue;
+                };
+                for _ in 0..8 {
+                    if hit == node.handle {
+                        self.guard()?;
+                        return Ok(format!(
+                            "Found {} after {attempt} scrolls.",
+                            node.info.label
+                        ));
+                    }
+                    let Some(parent) = hit.child("AXParent") else {
+                        break;
+                    };
+                    hit = parent;
+                }
+            }
+            if attempt == 8 || Instant::now() >= end {
+                break;
+            }
+            self.scroll(Direction::Down)?;
+            pause(500)?;
+        }
+        Err("No visible matching button or link within the search limit.".into())
+    }
+
     fn scroll(&self, direction: Direction) -> Result<(), String> {
         let (p, h) = self.center()?;
         self.hit(p)?;

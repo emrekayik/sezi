@@ -1,0 +1,5 @@
+[{
+  "name": "find_control",
+  "description": "Scroll down until a button or link with this label is visible.",
+  "parameters": {"type":"object","properties":{"label":{"type":"string"}},"required":["label"]}
+}]
