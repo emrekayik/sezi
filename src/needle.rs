@@ -1,5 +1,18 @@
 //! One local engine per CLI process. Cactus keeps process-global model state.
+#[cfg(target_os = "macos")]
+mod models;
 mod vision;
+
+fn optional_weights(name: &str, flag: &str) -> Result<Vec<u8>, String> {
+    let path = crate::assets().join(format!("{}.cact", name.to_lowercase()));
+    #[cfg(target_os = "macos")]
+    if crate::menu::contents().is_some() && !path.exists() {
+        let home = std::env::home_dir().ok_or("No home directory.")?;
+        return models::read(name, &home.join("Library/Application Support/Sezi/Models"));
+    }
+    fs::read(path).map_err(|e| format!("Run ./setup-needle.sh {flag} to install {name}. {e}"))
+}
+
 #[cfg(test)]
 pub static MODEL_TEST: std::sync::Mutex<()> = std::sync::Mutex::new(());
 use libloading::Library;
@@ -141,7 +154,7 @@ impl Engine {
         let weights = fs::read(dir.join("needle3.cact"))
             .map_err(|e| format!("Cannot read Needle 3 weights. Run ./setup-needle.sh. {e}"))?;
 
-        // SAFETY: Signatures match the Cactus 4.2.2 C ABI pinned by setup-needle.sh.
+        // SAFETY: Signatures match the Cactus 4.4.0 C ABI pinned by setup-needle.sh.
         // All input storage and the library outlive completion. No audio or index is supplied.
         // The CLI calls this once, on its main thread, before any action can run.
         unsafe {
@@ -188,9 +201,7 @@ impl Engine {
         if self.whistle.is_some() {
             return Ok(());
         }
-        let path = crate::assets().join("whistle.cact");
-        let weights = fs::read(path)
-            .map_err(|e| format!("Run ./setup-needle.sh --voice to install Whistle. {e}"))?;
+        let weights = optional_weights("Whistle", "--voice")?;
         // SAFETY: Same Cactus model loader as Needle. Keep both weight buffers alive.
         unsafe {
             type Load = unsafe extern "C" fn(*const u8, u64) -> c_int;
@@ -215,7 +226,7 @@ impl Engine {
         self.load_whistle()?;
         let mut buffer = vec![0u8; 262144];
         let count = c_int::try_from(samples.len()).map_err(|_| "Audio too long.")?;
-        // SAFETY: Cactus 4.2.2 expects mono 16 kHz f32, sample count, language,
+        // SAFETY: Cactus 4.4.0 expects mono 16 kHz f32, sample count, language,
         // optional keywords, timestamp flag and a writable byte buffer with capacity.
         unsafe {
             type Transcribe = unsafe extern "C" fn(

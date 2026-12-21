@@ -6,7 +6,20 @@ struct SettingsView: View {
     @State private var login = SMAppService.mainApp.status
     @State private var failure = ""
 
+    @State private var section = "General"
+
     var body: some View {
+        VStack(spacing: 16) {
+            Picker("Settings", selection: $section) {
+                Text("General").tag("General")
+                Text("Models").tag("Models")
+            }.labelsHidden().pickerStyle(.segmented)
+            if section == "Models" { ModelsView(store: session.models) }
+            else { ScrollView { general } }
+        }
+    }
+
+    private var general: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
                 Label("Global shortcut", systemImage: "command")

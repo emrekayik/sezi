@@ -35,8 +35,13 @@ plutil -insert SeziRevision -string "$revision" "$contents/Info.plist"
 cp target/release/sezi "$contents/MacOS/Sezi"
 cp -L .cactus/engine "$contents/Frameworks/libcactus.dylib"
 cp -L .cactus/needle3.cact "$contents/Resources/"
+cp macos/models.json "$contents/Resources/"
 for model in whistle mirage; do
-    if test -f ".cactus/$model.cact"; then cp -L ".cactus/$model.cact" "$contents/Resources/"; fi
+    if [ "${SEZI_BUNDLE_OPTIONAL:-1}" = 1 ] && test -f ".cactus/$model.cact"; then
+        cp -L ".cactus/$model.cact" "$contents/Resources/"
+    elif [ -f "$contents/Resources/$model.cact" ]; then
+        unlink "$contents/Resources/$model.cact"
+    fi
 done
 swiftc -swift-version 5 -O -emit-library -module-cache-path "$PWD/target/swift-cache" \
     -module-name SeziUI macos/*.swift -o "$contents/Frameworks/SeziUI.dylib"

@@ -16,6 +16,7 @@ final class Session: ObservableObject {
     let activity = Activity()
     let usage = UsageMonitor()
     let listener = Listener()
+    let models = ModelStore()
     let speaker = AVSpeechSynthesizer()
     @Published var shortcutChoice = HotKey.Choice.off
     @Published var shortcutError = ""
@@ -75,7 +76,7 @@ final class Session: ObservableObject {
 
     var panelHeight: CGFloat {
         if mode == "welcome" { return 528 }
-        if mode == "settings" { return 476 }
+        if mode == "settings" { return 520 }
         if mode == "permissions" { return 491 }
         if mode == "memory" { return 494 }
         if busy { return 291 }

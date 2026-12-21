@@ -17,6 +17,11 @@ struct WelcomeView: View {
                     tip("list.number", "Review before running",
                         "Type a request in English, choose Preview, then check each step. Only Run actions applies the plan.")
                 }.padding(28)
+            } else if step == 1 {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("Choose local models").font(.title2.bold())
+                    ModelsView(store: session.models)
+                }.padding(20)
             } else {
                 PermissionsView().padding(20)
             }
@@ -26,8 +31,8 @@ struct WelcomeView: View {
                 Button("Skip setup") { finish(false) }.buttonStyle(.plain)
                 Spacer()
                 if step > 0 { Button("Back") { step -= 1 } }
-                Button(step == 0 ? "Review permissions" : "Try a command") {
-                    if step == 0 { step += 1 } else { finish(true) }
+                Button(["Choose models", "Review permissions", "Try a command"][step]) {
+                    if step < 2 { step += 1 } else { finish(true) }
                 }.buttonStyle(ActionStyle())
             }.padding(18)
         }

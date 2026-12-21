@@ -99,9 +99,8 @@ impl Engine {
         if self.mirage.is_some() {
             return Ok(());
         }
-        let weights = fs::read(crate::assets().join("mirage.cact"))
-            .map_err(|e| format!("Run ./setup-needle.sh --vision to install Mirage. {e}"))?;
-        // SAFETY: Cactus 4.2.2 model loader. The engine retains the weights.
+        let weights = super::optional_weights("Mirage", "--vision")?;
+        // SAFETY: Cactus 4.4.0 model loader. The engine retains the weights.
         unsafe {
             type Load = unsafe extern "C" fn(*const u8, u64) -> c_int;
             let load = self
@@ -131,7 +130,7 @@ impl Engine {
         let mut buffer = vec![0u8; 16 * 1024 * 1024];
         let options = cr#"{"sections":["scene","objects","text"]}"#;
         // SAFETY: The decoder bounds dimensions to 8192. RgbImage holds contiguous
-        // RGB triples. Both buffers live through this synchronous Cactus 4.2.2 call.
+        // RGB triples. Both buffers live through this synchronous Cactus 4.4.0 call.
         unsafe {
             type Describe = unsafe extern "C" fn(
                 *const u8,
