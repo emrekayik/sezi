@@ -21,6 +21,7 @@ final class Session: ObservableObject {
     @Published var recent = ""
     var memoryLoaded = false
     @Published var text = ""
+    @Published var mirage = false
     @Published var voicePreview = false
     @Published var mode = "command"
     @Published var message = ""
@@ -132,9 +133,11 @@ final class Session: ObservableObject {
         }
         var request: [String: Any] = ["command": kind, "pid": target.processIdentifier]
         let executing = kind == "execute"
-        if !executing { voicePreview = voice }
-        if !executing {
-            request["mode"] = voice ? "voice" : mode
+        let verifying = kind == "verify"
+        if kind == "preview" {
+            voicePreview = voice
+            request["voice"] = voice
+            request["mirage"] = mirage
             request["text"] = text
         }
         guard let data = try? JSONSerialization.data(withJSONObject: request) else { return }
@@ -146,7 +149,7 @@ final class Session: ObservableObject {
             ready = false
             return
         }
-        let hide = executing || (!voice && mode == "visual")
+        let hide = executing || verifying
         if hide {
             panel.orderOut(nil)
             target.activate()
@@ -166,6 +169,12 @@ final class Session: ObservableObject {
                 if stoppingEnabled { self.disarmEscape() }
                 self.busy = false
                 guard ticket == self.generation else { return }
+                if kind == "preview", self.mirage,
+                   let object = try? JSONSerialization.jsonObject(with: Data(result.utf8)) as? [String: Any],
+                   object["verify"] as? Bool == true {
+                    self.request("verify")
+                    return
+                }
                 self.finish(result)
                 if !self.ready { self.voicePreview = false }
                 self.resize()
@@ -189,6 +198,22 @@ final class Session: ObservableObject {
                     }
                     return (["\(index + 1). " + name] + details).joined(separator: "\n")
                 }.joined(separator: "\n\n")
+            } else if let control = preview["target"] as? [String: Any],
+                      let label = control["label"] as? String, let app = preview["application"] as? String {
+                let window = preview["root_label"] as? String ?? ""
+                let operation = preview["operation"]
+                let action: String
+                if let value = (operation as? [String: String])?["set_text"] {
+                    action = "Set “" + label + "” to “" + value + "”"
+                } else if let verb = operation as? String, ["press", "focus"].contains(verb) {
+                    action = verb.capitalized + " “" + label + "”"
+                } else {
+                    error = true
+                    message = "Unknown control operation."
+                    return
+                }
+                let source = preview["mirage_verified_bounds"] == nil ? "Accessibility" : "Accessibility · Mirage verified"
+                message = [action, window.isEmpty ? app : app + " — " + window, source].joined(separator: "\n")
             } else {
                 message = String(decoding: data, as: UTF8.self)
             }
@@ -297,6 +322,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
                     print("Global shortcut registration or event dispatch failed.")
                     exit(1)
                 }
+                self.session.mirage = true
                 self.session.text = "Open Safari and set the volume to 40 percent"
                 self.session.request("preview")
                 self.checkPreview(100)
@@ -341,6 +367,19 @@ final class Delegate: NSObject, NSApplicationDelegate {
             checkPreview(100, youtube: true)
             return
         }
+        // Exercise both forms of control preview without interacting with another app.
+        session.finish(#"{"preview":{"application":"Example","target":{"label":"Name"},"operation":{"set_text":"Alice"}}}"#)
+        guard session.ready, session.message.contains("Alice"), !session.message.contains("Mirage verified") else {
+            print("Field preview failed.")
+            exit(1)
+        }
+        session.clear()
+        session.finish(#"{"preview":{"application":"Example","target":{"label":"Save"},"operation":"press","mirage_verified_bounds":[1,2,3,4]}}"#)
+        guard session.ready, session.message.contains("Save"), session.message.contains("Mirage verified") else {
+            print("Verified control preview failed.")
+            exit(1)
+        }
+        session.clear()
         session.mode = "memory"
         checkMemory(100)
     }

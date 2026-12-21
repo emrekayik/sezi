@@ -28,11 +28,17 @@ shows the previously active app. Enter an English request and click **Preview**.
 Review the target and every action. **Run actions** executes the preview once.
 **Discard** clears it. Escape dismisses the panel.
 
-- **Command** handles desktop commands and five-second voice requests. The
-  microphone uses FFmpeg from Homebrew and requires microphone permission.
-- **UI control** resolves a control in the original application's focused window.
-- **Mirage** also checks its visible label. Sezi hides the panel
-  for verification. Grant Accessibility and Screen Recording to Sezi as needed.
+Use **Command** for typed requests and five-second voice commands. The
+microphone uses FFmpeg from Homebrew. Needle can open apps, scroll, or
+target a named control in the original app without switching tabs. Try
+**Click the Save button**, **Focus the Search field** or **Fill the Name
+field with Alice**. Request one UI action at a time.
+
+Enable **Verify UI with Mirage** to check visible control labels. This is
+off by default. When enabled, Sezi hides the panel for a named control,
+checks a crop of that control and repeats the check before execution.
+An unsuccessful check blocks the action. Icon-only controls may have no
+visible label. Desktop and pointer commands skip this visual check.
 
 ### Permissions
 
@@ -262,7 +268,7 @@ Click the Save button
 /ui Fill the Name field with Alice
 ```
 
-The default Needle tools include clicks for typed and spoken commands.
+The default Needle tools include clicks, field focus and field replacement for typed and spoken commands.
 Use `/ui` for the dedicated click, focus and field replacement tools.
 Only a single enabled match in a complete scan can become a preview.
 If labels are missing or ambiguous, inspect again and choose a numeric ID.

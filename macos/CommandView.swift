@@ -27,8 +27,6 @@ struct CommandView: View {
     private var empty: Bool { session.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     private let modes = [
         ("command", "Command", "command"),
-        ("ui", "UI control", "cursorarrow.click"),
-        ("visual", "Mirage", "viewfinder"),
         ("memory", "Memory", "tray.full"),
         ("permissions", "Permissions", "lock.shield")
     ]
@@ -105,7 +103,6 @@ struct CommandView: View {
                             if selected { Capsule().fill(Color.iris).frame(height: 2) }
                         }
                 }.buttonStyle(.plain).disabled(locked)
-                    .help(mode.0 == "visual" ? "Verify with Mirage" : mode.1)
                     .accessibilityAddTraits(selected ? .isSelected : [])
             }
         }.padding(.horizontal, 14)
@@ -113,26 +110,24 @@ struct CommandView: View {
 
     private var composer: some View {
         HStack(spacing: 12) {
-            Image(systemName: session.mode == "command" ? "chevron.right" : "scope")
+            Image(systemName: "chevron.right")
                 .font(.system(size: 16, weight: .bold)).foregroundStyle(Color.iris)
             if locked {
                 Text(session.voicePreview ? "Voice command" : session.text)
                     .font(.system(size: 16)).lineLimit(2).truncationMode(.middle)
                     .frame(maxWidth: .infinity, alignment: .leading)
             } else {
-                TextField(session.mode == "command" ? "What would you like to do?" : "Describe the control and action",
+                TextField("Enter a command or describe a UI action",
                           text: $session.text, axis: .vertical)
                     .font(.system(size: 16)).textFieldStyle(.plain).lineLimit(1...2).focused($editing)
                     .onSubmit { if !empty { session.request("preview") } }
             }
-            if session.mode == "command" {
-                Button { session.request("preview", voice: true) } label: {
-                    Image(systemName: "mic.fill").font(.system(size: 16))
-                        .foregroundStyle(Color.iris).frame(width: 34, height: 34)
-                        .background(Color.iris.opacity(0.12), in: Circle())
-                }.buttonStyle(.plain).help("Record a five-second English command")
-                    .accessibilityLabel("Record voice command").disabled(locked)
-            }
+            Button { session.request("preview", voice: true) } label: {
+                Image(systemName: "mic.fill").font(.system(size: 16))
+                    .foregroundStyle(Color.iris).frame(width: 34, height: 34)
+                    .background(Color.iris.opacity(0.12), in: Circle())
+            }.buttonStyle(.plain).help("Record a five-second English command")
+                .accessibilityLabel("Record voice command").disabled(locked)
         }.padding(.horizontal, 14).frame(height: 62)
             .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 14))
             .overlay(RoundedRectangle(cornerRadius: 14).stroke(editing ? Color.iris.opacity(0.7) : .primary.opacity(0.13)))
@@ -141,14 +136,10 @@ struct CommandView: View {
     private var suggestions: some View {
         HStack(spacing: 9) {
             Text("Try").foregroundStyle(.secondary)
-            if session.mode == "command" {
-                example("Safari", "safari", "Open Safari")
-                example("Scroll down", "arrow.down", "Scroll down")
-                example("YouTube", "play.rectangle", "Open YouTube, search for Rust tutorials and play a random video")
-            } else {
-                example("Click Save", "cursorarrow.click", "Click the Save button")
-                example("Focus Search", "magnifyingglass", "Focus the Search field")
-            }
+            example("Safari", "safari", "Open Safari")
+            example("Click Save", "cursorarrow.click", "Click the Save button")
+            example("Scroll down", "arrow.down", "Scroll down")
+            example("YouTube", "play.rectangle", "Open YouTube, search for Rust tutorials and play a random video")
         }.font(.callout)
     }
 
@@ -178,7 +169,12 @@ struct CommandView: View {
 
     private var footer: some View {
         HStack(spacing: 12) {
-            Label("On-device AI", systemImage: "cpu").font(.callout).foregroundStyle(.secondary)
+            Toggle("Verify UI with Mirage", isOn: $session.mirage)
+                .toggleStyle(.checkbox).disabled(locked)
+                .help("Check the target control’s label on screen before preview and execution. Requires Screen Recording.")
+            if !session.ready {
+                Label("On-device AI", systemImage: "cpu").font(.callout).foregroundStyle(.secondary)
+            }
             Spacer()
             if session.ready {
                 Button("Discard") { session.clear(); editing = true }.buttonStyle(.plain)

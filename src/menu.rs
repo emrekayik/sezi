@@ -19,8 +19,12 @@ pub fn contents() -> Option<PathBuf> {
 enum Request {
     Preview {
         pid: i32,
-        mode: String,
+        voice: bool,
+        mirage: bool,
         text: String,
+    },
+    Verify {
+        pid: i32,
     },
     Execute {
         pid: i32,
@@ -37,9 +41,14 @@ enum Request {
     Cancel,
 }
 
+enum Review {
+    AwaitingMirage(i32, ax::Interaction),
+    Ready(i32, Pending),
+}
+
 struct Session {
     engine: Engine,
-    pending: Option<(i32, Pending)>,
+    pending: Option<Review>,
 }
 
 impl Session {
@@ -57,41 +66,60 @@ impl Session {
                 }
                 Ok(json!({"preferences":store.list()?,"context":self.engine.context.current()}))
             }
+            Request::Verify { pid } => {
+                let Some(Review::AwaitingMirage(target, mut action)) = previous else {
+                    return Err("No control awaiting verification.".into());
+                };
+                if pid != target {
+                    return Err("The target application changed.".into());
+                }
+                action.verify(&mut self.engine)?;
+                let plan = Pending::Accessibility(action);
+                let preview = json!({"preview":plan});
+                self.pending = Some(Review::Ready(pid, plan));
+                Ok(preview)
+            }
             Request::Execute { pid } => {
-                let (target, action) = previous.ok_or("No preview to execute.")?;
+                let Some(Review::Ready(target, action)) = previous else {
+                    return Err("No reviewed preview to execute.".into());
+                };
                 if pid != target {
                     return Err("The target application changed.".into());
                 }
                 let result = action.execute(&mut self.engine, Some(target))?.join("\n");
                 Ok(json!({"result":result}))
             }
-            Request::Preview { pid, mode, text } => {
+            Request::Preview {
+                pid,
+                voice,
+                mirage,
+                text,
+            } => {
                 if pid <= 0 {
                     return Err("Select a target application first.".into());
                 }
-                let intent = match mode.as_str() {
-                    "command" => self.engine.plan(&text)?,
-                    "ui" | "visual" => self.engine.infer(&text, true)?,
-                    "voice" => record(&mut self.engine, 5)?,
-                    _ => return Err("Unknown input mode.".into()),
+                let intent = if voice {
+                    record(&mut self.engine, 5)?
+                } else {
+                    self.engine.plan(&text)?
                 };
                 let tree = if matches!(intent, Intent::Control(_)) {
                     Some(ax::inspect(Some(&pid.to_string()), false)?)
                 } else {
                     None
                 };
-                let mut plan = resolve(intent, tree.as_ref())?;
-                if mode == "visual"
-                    && let Pending::Accessibility(action) = &mut plan
-                {
-                    action.verify(&mut self.engine)?;
+                let plan = resolve(intent, tree.as_ref())?;
+                if mirage && let Pending::Accessibility(action) = plan {
+                    // AppKit must get out of the way before the control is captured.
+                    self.pending = Some(Review::AwaitingMirage(pid, action));
+                    return Ok(json!({"verify":true}));
                 }
                 let pointer = matches!(plan, Pending::Pointer(_));
                 if pointer {
                     ax::pointer::arm();
                 }
                 let preview = json!({"preview":plan,"pointer":pointer});
-                self.pending = Some((pid, plan));
+                self.pending = Some(Review::Ready(pid, plan));
                 Ok(preview)
             }
         }
