@@ -9,6 +9,6 @@
 <key>CFBundleVersion</key><string>1</string>
 <key>LSUIElement</key><true/>
 <key>LSMultipleInstancesProhibited</key><true/>
-<key>NSMicrophoneUsageDescription</key><string>Record a five-second voice command only when you click the microphone.</string>
+<key>NSMicrophoneUsageDescription</key><string>Use local voice commands, hold to talk or listen for Hey Sezi when you enable it.</string>
 <key>NSAppleEventsUsageDescription</key><string>Perform approved desktop actions using System Events.</string>
 </dict></plist>

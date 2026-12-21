@@ -290,6 +290,7 @@ impl Target {
             return Err("Video moved or changed. No click sent.".into());
         }
         check_stop()?;
+        crate::menu::highlight([video.point.x as i32 - 10, video.point.y as i32 - 10, 20, 20]);
         mouse(1, video.point, false, 1)?;
         mouse(2, video.point, false, 1)?;
         for _ in 0..10 {

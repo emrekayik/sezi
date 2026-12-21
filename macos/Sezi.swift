@@ -14,6 +14,7 @@ private func receive(_ ptr: UnsafePointer<CChar>) { response = String(cString: p
 final class Session: ObservableObject {
     let submit: Submit
     let activity = Activity()
+    let usage = UsageMonitor()
     let listener = Listener()
     let speaker = AVSpeechSynthesizer()
     var spokenFeedback = UserDefaults.standard.bool(forKey: "sezi.speak")
@@ -188,6 +189,7 @@ final class Session: ObservableObject {
             return
         }
         if executing && !mirage { activity.show("Running", cancellable: stoppingEnabled) }
+        let start = ProcessInfo.processInfo.systemUptime
         let hide = executing || verifying
         if hide {
             panel.orderOut(nil)
@@ -205,6 +207,9 @@ final class Session: ObservableObject {
             input.withCString { send($0, receive) }
             let result = response
             DispatchQueue.main.async {
+                if kind == "preview" {
+                    self.usage.previewMS = Int((ProcessInfo.processInfo.systemUptime - start) * 1000)
+                }
                 self.activity.hide()
                 if stoppingEnabled { self.disarmEscape() }
                 self.busy = false
@@ -340,6 +345,11 @@ final class Delegate: NSObject, NSApplicationDelegate {
         let menu = NSMenu()
         menu.addItem(withTitle: "Sezi " + buildLabel, action: nil, keyEquivalent: "")
         menu.addItem(.separator())
+        let stats = menu.addItem(withTitle: "Measuring usage…", action: nil, keyEquivalent: "")
+        session.usage.update(stats)
+        Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in
+            self?.session.usage.update(stats)
+        }.tolerance = 0.5
         let open = menu.addItem(withTitle:"Open Sezi…", action:#selector(showPanel), keyEquivalent:"")
         open.target = self
         let permissions = menu.addItem(withTitle: "Permissions…", action: #selector(showPermissions), keyEquivalent: "")

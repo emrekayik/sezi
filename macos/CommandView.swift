@@ -123,7 +123,8 @@ struct CommandView: View {
                     .onSubmit { if !empty { session.request("preview") } }
             }
             Button { session.request("preview", voice: true) } label: {
-                Image(systemName: "mic.fill").font(.system(size: 16))
+                Image(systemName: session.busy && session.voicePreview ? "waveform" : "mic.fill").font(.system(size: 16))
+                        .symbolEffect(.pulse, isActive: session.busy && session.voicePreview)
                     .foregroundStyle(Color.iris).frame(width: 34, height: 34)
                     .background(Color.iris.opacity(0.12), in: Circle())
             }.buttonStyle(.plain).help("Record a five-second English command")

@@ -516,6 +516,9 @@ impl Interaction {
             self.verify(engine)?;
         }
         self.check()?;
+        if let Some(bounds) = self.handle.bounds() {
+            crate::menu::highlight(bounds);
+        }
         self.handle.apply(&self.operation)
     }
 }

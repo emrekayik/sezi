@@ -219,6 +219,14 @@ extern "C" fn submit(input: *const c_char, reply: Reply) {
     reply(output.as_ptr());
 }
 
+type Highlight = extern "C" fn(i32, i32, i32, i32);
+static HIGHLIGHT: OnceLock<Highlight> = OnceLock::new();
+pub fn highlight([x, y, w, h]: [i32; 4]) {
+    if let Some(draw) = HIGHLIGHT.get() {
+        draw(x, y, w, h)
+    }
+}
+
 type Window = extern "C" fn(i32, *const c_char) -> i32;
 static BROWSER: OnceLock<Window> = OnceLock::new();
 pub fn navigate(pid: i32, action: &str) -> Result<(), String> {
@@ -265,6 +273,10 @@ pub fn run(contents: &Path) -> Result<(), String> {
     unsafe {
         let lib = libloading::Library::new(contents.join("Frameworks/SeziUI.dylib"))
             .map_err(|e| e.to_string())?;
+        let _ = HIGHLIGHT.set(
+            *lib.get::<Highlight>(b"sezi_highlight")
+                .map_err(|e| e.to_string())?,
+        );
         let _ = BROWSER.set(
             *lib.get::<Window>(b"sezi_browser")
                 .map_err(|e| e.to_string())?,

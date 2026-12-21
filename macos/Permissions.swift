@@ -30,7 +30,7 @@ enum Permission: String, CaseIterable {
         switch self {
         case .accessibility: return "Control the mouse and interact with buttons and fields."
         case .screen: return "Read visible labels and screen regions with Mirage."
-        case .microphone: return "Record five-second voice commands with Whistle."
+        case .microphone: return "Use Whistle for voice commands and optional wake listening."
         case .automation: return "Check System Events and other apps in Settings."
         }
     }
