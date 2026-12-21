@@ -1,4 +1,6 @@
 mod audio;
+#[cfg(target_os = "macos")]
+mod ax;
 mod needle;
 use sezi::Plan;
 use std::{
@@ -15,6 +17,7 @@ const HELP: &str = r#"Sezi • Local desktop assistant
   sezi --voice [seconds]
   sezi --audio command.wav
   sezi --interactive | -i
+  sezi --ax-status | --ax [PID] | --menus [PID]
   sezi --apps
   sezi [--execute] --json < plan.json
 
@@ -37,6 +40,18 @@ fn run() -> Result<(), String> {
     let input = args.next().ok_or("Missing command.")?;
     if matches!(input.as_str(), "--interactive" | "-i") && !execute && args.peek().is_none() {
         return interactive();
+    }
+    #[cfg(target_os = "macos")]
+    if !execute && input == "--ax-status" && args.peek().is_none() {
+        return show(&ax::status());
+    }
+    #[cfg(target_os = "macos")]
+    if !execute && matches!(input.as_str(), "--ax" | "--menus") {
+        let target = args.next();
+        if args.next().is_some() {
+            return Err("Expected at most one PID.".into());
+        }
+        return show(&ax::inspect(target.as_deref(), input == "--menus")?);
     }
     if input == "--apps" && !execute && args.peek().is_none() {
         for path in sezi::Apps::discover().paths() {

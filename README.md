@@ -155,3 +155,24 @@ cargo test --locked -- --include-ignored
 ```
 
 Tests preview plans without changing desktop settings.
+
+## macOS Accessibility
+
+Run `cargo run -- --ax-status` to check permission without prompting. If
+`trusted` is false, enable the app hosting Sezi in System Settings → Privacy &
+Security → Accessibility. Restart that app and check again.
+
+```sh
+cargo run -- --ax
+cargo run -- --ax "$(pgrep -x Finder)"
+cargo run -- --menus "$(pgrep -x Finder)"
+```
+
+These native commands work without the models. By default Sezi inspects the
+frontmost application, often your terminal. Specify a running app's PID to
+inspect its focused window or menu bar without switching apps. Some apps expose
+only part of their interface. Scans stop at 300 elements or after a four-second
+budget between elements. Check `truncated` for incomplete results.
+Each entry includes its parent ID, role, label and available state. Sezi skips
+secure text fields and never requests field values. Window titles and labels
+may still contain private information.
