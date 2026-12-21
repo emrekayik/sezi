@@ -20,6 +20,62 @@ fn youtube_url(text: &str) -> Option<Url> {
     .then_some(url)
 }
 
+pub(super) enum Mode<'a> {
+    Find(&'a str),
+    Random,
+    Results(&'a str),
+}
+
+fn results_url(query: &str) -> Url {
+    let mut url = Url::parse("https://www.youtube.com/results").unwrap();
+    url.query_pairs_mut().append_pair("search_query", query);
+    url
+}
+
+// Only accept a single matching query on a verified YouTube origin.
+fn matches_results(url: &Url, query: &str) -> bool {
+    url.path() == "/results"
+        && url
+            .query_pairs()
+            .filter(|(k, _)| k == "search_query")
+            .map(|(_, v)| v)
+            .eq([query])
+}
+
+pub(super) fn open_results(pid: Option<i32>, query: &str) -> Result<String, String> {
+    check_stop()?;
+    let app = application(None)?;
+    if pid.is_some_and(|expected| app.pid().ok() != Some(expected)) {
+        return Err("Target application changed.".into());
+    }
+    let url = results_url(query);
+    check_stop()?;
+    let status = std::process::Command::new("/usr/bin/open")
+        .arg(url.as_str())
+        .status()
+        .map_err(|e| e.to_string())?;
+    if !status.success() {
+        return Err("Cannot open YouTube in the default browser.".into());
+    }
+    // Opening a URL may switch applications. Bind to the foreground window
+    // only once the browser exposes the exact results page.
+    let deadline = Instant::now() + Duration::from_secs(12);
+    while Instant::now() < deadline {
+        pause(250)?;
+        if let Ok(target) = Target::current(None)
+            && let Ok((_, url)) = target.page()
+            && matches_results(&url, query)
+        {
+            pause(600)?;
+            if Instant::now() >= deadline {
+                break;
+            }
+            return target.youtube(Mode::Results(query));
+        }
+    }
+    Err("Cannot verify the requested YouTube results. No click sent.".into())
+}
+
 fn video_id(url: &Url) -> Option<String> {
     if url.path() != "/watch" {
         return None;
@@ -45,7 +101,8 @@ fn url_of(element: &Element) -> Option<Url> {
 }
 
 fn ancestor(mut node: Element, role: &str) -> Option<Element> {
-    for _ in 0..40 {
+    let deadline = Instant::now() + Duration::from_secs(12);
+    while Instant::now() < deadline {
         if node.string("AXRole").as_deref() == Some(role) {
             return Some(node);
         }
@@ -144,9 +201,14 @@ impl Target {
         Ok(videos)
     }
 
-    pub(super) fn youtube(&self, topic: Option<&str>) -> Result<String, String> {
+    pub(super) fn youtube(&self, mode: Mode<'_>) -> Result<String, String> {
         let deadline = Instant::now() + Duration::from_secs(30);
         let (area, page) = self.page()?;
+        if let Mode::Results(query) = mode
+            && !matches_results(&page, query)
+        {
+            return Err("Search results changed. No click sent.".into());
+        }
         let scan = || {
             let videos = self.visible_videos(&area, deadline)?;
             let (live, url) = self.page()?;
@@ -158,7 +220,7 @@ impl Target {
             }
             Ok(videos)
         };
-        if let Some(query) = topic {
+        if let Mode::Find(query) = mode {
             let query = normalized(query);
             return search(
                 || {
@@ -178,6 +240,15 @@ impl Target {
             );
         }
         let mut videos = scan()?;
+        if matches!(mode, Mode::Results(_)) {
+            for _ in 0..6 {
+                if !videos.is_empty() {
+                    break;
+                }
+                pause(500)?;
+                videos = scan()?;
+            }
+        }
         if let Some(current) = video_id(&page) {
             videos.remove(&current);
         }
@@ -267,6 +338,30 @@ mod tests {
         assert_eq!(steps, MAX_SCROLLS);
         assert!(search(|| Err("cancelled".into()), || panic!("unexpected scroll")).is_err());
         assert!(search(|| Ok(None), || Err("focus changed".into())).is_err());
+    }
+
+    #[test]
+    fn search_is_bound_to_one_encoded_query() {
+        let query = "C++ & Rust #1 / 音楽?search_query=other";
+        let url = results_url(query);
+        assert_eq!(
+            url.origin().ascii_serialization(),
+            "https://www.youtube.com"
+        );
+        assert_eq!(url.query_pairs().count(), 1);
+        assert!(matches_results(&url, query));
+        assert!(!matches_results(&url, "Rust"));
+        for path in [
+            "/watch?search_query=Rust",
+            "/results",
+            "/results?search_query=Rust&search_query=other",
+        ] {
+            assert!(!matches_results(&url.join(path).unwrap(), "Rust"));
+        }
+        let valid = url
+            .join("/results?search_query=Rust%20tutorials&hl=en")
+            .unwrap();
+        assert!(matches_results(&valid, "Rust tutorials"));
     }
 
     #[test]

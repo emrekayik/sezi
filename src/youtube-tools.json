@@ -1,0 +1,12 @@
+[
+  {
+    "name": "search_youtube_and_play_random",
+    "description": "Open YouTube, search for a topic and play a random video.",
+    "parameters": {
+      "type": "object",
+      "properties": { "query": { "type": "string" } },
+      "required": ["query"]
+    },
+    "triggers": ["search for", "search youtube"]
+  }
+]

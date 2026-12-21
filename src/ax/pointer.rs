@@ -38,6 +38,9 @@ pub enum Task {
         topic: String,
     },
     PlayRandomVideo {},
+    SearchYoutubeAndPlayRandom {
+        query: String,
+    },
     Scroll {
         direction: Direction,
     },
@@ -65,6 +68,7 @@ impl PointerPlan {
         let valid = |x: i32, y: i32| x.unsigned_abs() <= 100000 && y.unsigned_abs() <= 100000;
         match &self.tool_calls[0] {
             Task::FindYoutubeVideo { topic }
+            | Task::SearchYoutubeAndPlayRandom { query: topic }
                 if topic.trim().is_empty()
                     || topic.len() > 160
                     || topic.chars().any(char::is_control) =>
@@ -81,20 +85,30 @@ impl PointerPlan {
 
     pub fn execute(self, pid: Option<i32>) -> Result<Vec<String>, String> {
         self.validate()?;
-        if pid.is_none() {
-            eprintln!("Switch to the target window within 3 seconds. Hold Escape to cancel.");
-            pause(3000)?;
-        }
-        let target = Target::current(pid)?;
-        match self.tool_calls.into_iter().next().unwrap() {
-            Task::FindYoutubeVideo { topic } => {
-                return target.youtube(Some(&topic)).map(|s| vec![s]);
+        let current = || {
+            if pid.is_none() {
+                eprintln!("Switch to the target window within 3 seconds. Hold Escape to cancel.");
+                pause(3000)?;
             }
-            Task::PlayRandomVideo {} => return target.youtube(None).map(|s| vec![s]),
-            Task::Scroll { direction } => target.scroll(direction)?,
-            Task::Mouse { gesture, x, y } => target.gesture(gesture, Point::new(x, y))?,
+            Target::current(pid)
+        };
+        let [task] = self.tool_calls;
+        match task {
+            Task::SearchYoutubeAndPlayRandom { query } => {
+                return youtube::open_results(pid, &query).map(|s| vec![s]);
+            }
+            Task::FindYoutubeVideo { topic } => {
+                return current()?
+                    .youtube(youtube::Mode::Find(&topic))
+                    .map(|s| vec![s]);
+            }
+            Task::PlayRandomVideo {} => {
+                return current()?.youtube(youtube::Mode::Random).map(|s| vec![s]);
+            }
+            Task::Scroll { direction } => current()?.scroll(direction)?,
+            Task::Mouse { gesture, x, y } => current()?.gesture(gesture, Point::new(x, y))?,
             Task::Drag { x, y, to_x, to_y } => {
-                target.drag(Point::new(x, y), Point::new(to_x, to_y))?
+                current()?.drag(Point::new(x, y), Point::new(to_x, to_y))?
             }
         }
         Ok(vec![])

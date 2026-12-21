@@ -184,6 +184,10 @@ final class Session: ObservableObject {
                 let calls = preview["tool_calls"] as? [[String: Any]]
                 switch calls?.first?["name"] as? String {
                 case "find_youtube_video": message += "\nUp to 8 scrolls. Stops without clicking."
+                case "search_youtube_and_play_random":
+                    message = "1. Open YouTube in your default browser.\n2. Search YouTube for “" +
+                        ((calls?.first?["arguments"] as? [String: String])?["query"] ?? "") +
+                        "”.\n3. Click one random visible video on the results page."
                 case "play_random_video": message += "\nClicks one visible YouTube video."
                 default: break
                 }
@@ -358,17 +362,24 @@ final class Delegate: NSObject, NSApplicationDelegate {
         _ = shortcut.select(.off)
     }
 
-    private func checkPreview(_ attempts: Int) {
+    private func checkPreview(_ attempts: Int, youtube: Bool = false) {
         if session.busy && attempts > 0 {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { self.checkPreview(attempts - 1) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { self.checkPreview(attempts - 1, youtube: youtube) }
             return
         }
+        let expected = youtube ? ["1. Open YouTube", "2. Search YouTube", "Rust tutorials", "3. Click", "Escape"] : ["Safari", "40"]
         guard item.button != nil, session.panel.isVisible, session.ready,
-              session.message.contains("Safari"), session.message.contains("40") else {
+              expected.allSatisfy({ session.message.contains($0) }) else {
             print("Preview test failed: " + session.message)
             exit(1)
         }
         session.clear()
+        if !youtube {
+            session.text = "Open YouTube, search for Rust tutorials and play a random video"
+            session.request("preview")
+            checkPreview(100, youtube: true)
+            return
+        }
         session.mode = "memory"
         checkMemory(100)
     }
@@ -383,7 +394,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
             exit(1)
         }
         session.dismiss()
-        print("Menu, shortcut, panel, local inference, discard and memory tab passed.")
+        print("Menu, shortcut, panel, desktop and YouTube previews, discard and memory tab passed.")
         NSApp.terminate(nil)
     }
 

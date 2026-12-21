@@ -342,7 +342,18 @@ the button at its current position. Pointer actions run one at a time.
 
 ### YouTube
 
-Open YouTube in the foreground, with the page visible at the center of the
+From any app, press Control–Option–Space and enter or say **Open YouTube,
+search for Rust tutorials and play a random video** in **Command**. Check the
+query and the three steps, then choose **Run actions** once. This sends the
+query to YouTube in the default browser. Previewing stays local.
+
+Sezi checks that the results URL contains the requested query before choosing one random
+visible watch link on that results page. YouTube may include recommendations.
+If a consent page blocks the results or the browser hides the URL, Sezi
+stops without clicking. Press Escape to interrupt the workflow. An already
+opened tab stays open.
+
+To work on the current page instead, open YouTube with the page visible at the center of the
 window. Press Control–Option–Space, use **Command**, then review the preview
 before choosing **Run actions**. Try typing or speaking either request.
 

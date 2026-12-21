@@ -102,6 +102,7 @@ enum Tools {
     Desktop,
     Ui,
     Mouse,
+    Youtube,
 }
 
 pub struct Engine {
@@ -113,6 +114,7 @@ pub struct Engine {
     tools: CString,
     ui_tools: CString,
     mouse_tools: CString,
+    youtube_tools: CString,
     active_tools: Tools,
 }
 
@@ -154,6 +156,8 @@ impl Engine {
                 mirage: None,
                 tools,
                 ui_tools: CString::new(include_str!("ui-tools.json")).expect("static UI tools"),
+                youtube_tools: CString::new(include_str!("youtube-tools.json"))
+                    .expect("static YouTube tools"),
                 mouse_tools: CString::new(include_str!("mouse-tools.json"))
                     .expect("static pointer tools"),
                 active_tools: Tools::Desktop,
@@ -250,6 +254,9 @@ impl Engine {
         let words = lower.trim().trim_start_matches("please ");
         let tools = if ui {
             Tools::Ui
+        } else if words.contains("youtube") && words.contains("search") && words.contains("random")
+        {
+            Tools::Youtube
         } else if words.starts_with("scroll ")
             || words.starts_with("find a video")
             || (["play ", "pick ", "select ", "choose "]
@@ -292,6 +299,7 @@ impl Engine {
                 let schema = match tools {
                     Tools::Desktop => &self.tools,
                     Tools::Ui => &self.ui_tools,
+                    Tools::Youtube => &self.youtube_tools,
                     Tools::Mouse => &self.mouse_tools,
                 };
                 if init(c"".as_ptr(), schema.as_ptr(), null()) < 0 {
@@ -318,12 +326,19 @@ impl Engine {
                 .to_bytes(),
         )?;
         #[cfg(target_os = "macos")]
-        if self.active_tools == Tools::Mouse {
+        if matches!(self.active_tools, Tools::Mouse | Tools::Youtube) {
             use crate::ax::pointer::{Direction, Task};
             let Intent::Pointer(plan) = &intent else {
                 return Err("No matching pointer action.".into());
             };
             let grounded = match &plan.tool_calls[0] {
+                Task::SearchYoutubeAndPlayRandom { query } => {
+                    self.active_tools == Tools::Youtube
+                        && words.contains("play")
+                        && words.contains("random video")
+                        && words.contains(&query.to_ascii_lowercase())
+                }
+                _ if self.active_tools == Tools::Youtube => false,
                 Task::Scroll { direction } => {
                     !words.contains("until")
                         && !words.contains("random")

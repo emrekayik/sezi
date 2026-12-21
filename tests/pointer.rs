@@ -19,6 +19,9 @@ fn preview_json(data: &[u8]) -> std::process::Output {
 #[test]
 fn reject_malformed_pointer_plans() {
     for call in [
+        r#"{"name":"search_youtube_and_play_random","arguments":{"query":"  "}}"#,
+        r#"{"name":"search_youtube_and_play_random","arguments":{"query":"Rust","url":"https://example.org"}}"#,
+        r#"{"name":"search_youtube_and_play_random","arguments":{"query":"a\nb"}}"#,
         r#"{"name":"scroll","arguments":{"direction":"sideways"}}"#,
         r#"{"name":"play_random_video","arguments":{"url":"https://example.org"}}"#,
         r#"{"name":"find_youtube_video","arguments":{"topic":" "}}"#,
@@ -36,6 +39,16 @@ fn reject_malformed_pointer_plans() {
 #[ignore = "requires ./setup-needle.sh"]
 fn real_pointer_prompts_round_trip_without_execution() {
     for (prompt, name, arg) in [
+        (
+            "Open YouTube, search for Rust tutorials and play a random video",
+            "search_youtube_and_play_random",
+            serde_json::json!({"query":"Rust tutorials"}),
+        ),
+        (
+            "Search YouTube for jazz and play a random video",
+            "search_youtube_and_play_random",
+            serde_json::json!({"query":"jazz"}),
+        ),
         (
             "Scroll down",
             "scroll",
