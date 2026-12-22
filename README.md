@@ -17,7 +17,13 @@ Sezi runs speech recognition, command planning, and visual checks on your Mac. A
 
 ## Quick start
 
-The menu bar app targets **Apple silicon and macOS 14 or later**. When a signed distribution is available on [GitHub Releases](https://github.com/emrekayik/sezi/releases), download the arm64 DMG, quit the previous version, and drag **Sezi** into **Applications**. Open it from Applications and follow the welcome guide. For a source build, use the steps below.
+**Community build for Apple silicon (macOS 14 or later).** This app is ad hoc signed and **not notarized by Apple**. The Sparkle update signature verifies updates independently of Apple. You may need to grant permissions again after updates.
+
+1. Download [Sezi-1.0.0-arm64.dmg](https://github.com/emrekayik/sezi/releases/download/v1.0.0/Sezi-1.0.0-arm64.dmg) and [SHA256SUMS](https://github.com/emrekayik/sezi/releases/download/v1.0.0/SHA256SUMS) into the same folder. To check the image, run `shasum -a 256 Sezi-1.0.0-arm64.dmg` there and compare the result with its entry in SHA256SUMS. Stop if they differ.
+2. Quit any previous copy. Open the DMG, drag **Sezi** into **Applications**, eject the image and launch Sezi from Applications.
+3. If macOS cannot verify the developer and you trust the download, use **System Settings → Privacy & Security → Open Anyway** after the first launch attempt. [Apple explains the warning](https://support.apple.com/en-us/102445). Do not override a malware or damage warning.
+
+### Build from source
 
 For development, install a Rust toolchain with Cargo and support for the 2024 edition, and [uv](https://docs.astral.sh/uv/). The menu bar app also requires Xcode. Run the commands below from the repository root after cloning.
 

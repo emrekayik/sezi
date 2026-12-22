@@ -31,7 +31,20 @@ The public update key lives in [Info.plist](../macos/Info.plist). The release Ma
 
 The script creates an isolated build directory under `target/packages/`, adds an Applications shortcut, creates a read-only compressed DMG, mounts it to verify the signed app, and generates a signed appcast and checksums. It prints the assets directory on success. Local images carry the `-local.dmg` suffix and are excluded from the GitHub draft command. The local appcast is a verification fixture.
 
-## Distribution build
+## Community distribution
+
+Run `./setup-needle.sh` and commit the release notes, including the warning that the app is not notarized. From a clean, full checkout on the Mac with the Sparkle key, run:
+
+```sh
+./macos/package.sh --community
+./macos/draft-release.sh --community "PATH_TO_ASSETS_DIRECTORY"
+```
+
+The community build overrides the developer identity for this process only. It uses ad hoc signing for the app and image and signs the feed and update with the existing Sparkle key. It bundles only the [Cactus runtime](https://github.com/cactus-compute/cactus) and [Needle 3](https://huggingface.co/Cactus-Compute/needle3) from the Cactus suite, both Apache 2.0. Review upstream licenses and update `macos/community.sha256` when changing these inputs. Optional models remain downloadable. Test permissions again after replacement.
+
+Push and manual CI runs use `--community-image` to test packaging without a private key. The resulting temporary artifact lacks a signed feed and cannot be used by the draft script. Publish only the locally verified three-file set. Check the draft and follow the post-publication steps below.
+
+## Notarized distribution build
 
 Use a Developer ID Application certificate and an existing notarytool Keychain profile. See [Apple’s notarization guide](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution). The following command submits the signed DMG to Apple. It requires the complete Git history for a monotonically increasing build number. Commit version changes and release notes before packaging.
 
