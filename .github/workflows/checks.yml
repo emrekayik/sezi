@@ -13,9 +13,10 @@ jobs:
     runs-on: macos-latest
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
+          fetch-depth: 0
       - name: Check Rust sources
         run: |
           cargo fmt --check
@@ -31,3 +32,16 @@ jobs:
           sh -n macos/build.sh
           sh -n macos/sparkle.sh
           for script in macos/package.sh macos/verify-assets.sh macos/draft-release.sh; do bash -n "$script"; done
+      - name: Build and verify the community DMG
+        if: github.event_name != 'pull_request'
+        run: |
+          command -v uv || brew install uv
+          ./setup-needle.sh
+          ./macos/package.sh --community-image
+      - uses: actions/upload-artifact@v6
+        if: github.event_name != 'pull_request'
+        with:
+          name: sezi-arm64-test
+          path: target/packages/*/assets/*
+          if-no-files-found: error
+          retention-days: 7
